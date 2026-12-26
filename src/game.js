@@ -1,11 +1,13 @@
 // 地図を歩く・飛ぶ・壊す: 操作とカメラ、季節と天気と時刻、1 コマの流れ（順番は docs/FX_WEB.md）
 import * as T from '../lib/three.module.min.js';
+import { lean } from './lean.js';
 import { loadMap } from './map.js';
 import { Eye } from './eye.js'; import { CMP } from './uber.js';
 const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
 const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
 // 葉の縁は透明度で塗る点の数を決める。透明度つきの描画面だと、縁からページの地の色がのぞく
 const cx = $('#c').getContext('webgl2', { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+lean(cx);
 const R = new T.WebGLRenderer({ canvas: $('#c'), context: cx, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
   R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
 // Blender 版と同じ見え方にする: AgX に、対比をやや強めた現像
@@ -172,12 +174,15 @@ const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
 const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); return s; };
 // 閃光の間は、目の慣れの計測を休む
-const draw = (dt, s) => { map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
+const draw = (dt, s) => { eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
   } else R.render(S, cam); if (!(post?.glare > .04)) eyeA.after(dt); };
-// 間に合わないときだけ画面の細かさを落とし、軽くなったら戻す。録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
-const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 0; const pace = ms => { if (ms > 1000 || rec) return; ma += ((ms > 250 ? 60 : ms) - ma) * .06; rest -= ms; if (rest > 0) return;
-  const f = ma > 36 && fine > .5 ? fine * .8 : fine < 1 && ma < 21 ? Math.min(1, fine * 1.25) : fine; if (f === fine) return; fine = f; rest = 900; ma = 28;
-  R.setPixelRatio(PR * fine); };
+// 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
+// 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
+const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 2500, paceWas = null, paceHold = 0, paceBack = 8000;
+const pace = ms => { if (ms > 1000 || rec) return; ma += (Math.min(ms, 150) - ma) * .06; rest -= ms; paceHold -= ms; if (rest > 0) return;
+  const set = (f, w) => { paceWas = w ? [fine, ma] : null; fine = f; rest = 1200; R.setPixelRatio(PR * fine); };
+  if (paceWas) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
+  if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
 let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); t0 = now; draw(dt, sim(dt));
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
 window.sim1 = sim; window.draw1 = draw; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
