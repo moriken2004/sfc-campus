@@ -113,7 +113,7 @@ export function look(dt) {
 // ── 壊す: 種類を選び、狙って押す。部品（fx/）は、初めて選んだときに読み込む
 let show = null, kind = '', mode = 'implode', hold = null, getting = null; const bar = $('#fx');
 const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const { Show } = await import('./fx/show.js');
-  show = window.show = await Show.create({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);
+  show = window.show = await Show.create({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);/*カモ*/ { const f = show.fire; show.fire = function (k, h, ...a) { if (ducks) ducks.bang(h?.p); return f.call(this, k, h, ...a); }; }/*カモここまで*/
   side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = null; console.error(e); throw e; });
 // 当たり判定の木は幹だけなので、葉の茂った所（卵形とみなす）に当たるかを別に調べる
 const crown = (o, d, m) => {
@@ -171,13 +171,17 @@ await apply(); side();
   Object.assign(window, { apply, st, step, look, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: ready });
 if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').map(Number)); P.fly = true; P.p.set(...e); const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; P.yaw = Math.atan2(d[1], d[0]);
   P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
-
+/*カモ*/
+// ── 鴨池のカモ（duck/）。始めの画面が消え、人の体を読み終えたあと、池から 130 m ほどに近づいたら読みこむ。遠いあいだは、0.5 秒に 1 回、距離を見るだけ
+let ducks = null, duckT = 1.5; const duck = (dt, real) => { if (ducks) { ducks.speed = show ? show.speed : 1; ducks.update(dt, cam, P); return; } if (ducks !== null || (duckT -= real) > 0) return; duckT = .5; if (!Q.has('shot') && (loading || $('#load'))) return;
+  if (Math.min(...[P.p, cam.position].map(p => Math.hypot(Math.max(-135 - p.x, 0, p.x + 26), Math.max(-168 - p.y, 0, p.y + 104)))) > 130) return; ducks = 0; import('./duck/index.js').then(m => m.load({ R, S, map, cam, quality })).then(d => { ducks = window.ducks = d; }).catch(e => console.info('カモを出さない: ' + e.message)); };
+/*カモここまで*/
 // ── 1 コマ: 時間の速さ → 人とカメラ → 剛体・煙・草木 → 影の地図 → 描く
 const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
-const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); return s; };
+const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 閃光の間は、目の慣れの計測を休む
-const draw = (dt, s) => { eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
+const draw = (dt, s) => {/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
   } else R.render(S, cam); if (!(post?.glare > .04)) eyeA.after(dt); };
 // 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
