@@ -144,7 +144,8 @@ const SURF = /* glsl */`
   if(uLMon>.5) { lm=texture2D(uLM,vL); lm.rgb*=lm.rgb; } else
 #endif
   { vec2 t=topUV(vWP.xy+N0.xy*.35); lm=(t.x<0.||t.y<0.||t.x>1.||t.y>1.)?vec4(0.,0.,0.,1.):texture2D(uGnd,t); lm.a=mix(.27+.73*lm.a,1.-(1.-lm.a)*(1.-lm.a)*.62,uWin*.75); if(N0.z<.5) lm.a*=gV0; if(uLamp>.5) lm.rgb=max(lm.rgb,vec3(.042*(1.-openSky(vWP)))); }
-  gVis=lm.a; gL=lm.rgb*lm.rgb*6.*vec3(1.131,.984,.769);      // 夜の灯りの地図は明るさだけ。色はここで付ける（外灯と室内の灯りの中ほどの、少し黄色い白）
+  gVis=lm.a; if(uLMon>.5) lm.rgb=max(lm.rgb,vec3(.19*(1.-.76*uLamp))*sqrt(sqrt(.45+12.*lm.a))*smoothstep(.055,.012,lm.a));      // 照明を作っていない部屋も、奥まった所はうすく灯っているものとする（真っ黒にしない）
+  gL=lm.rgb*lm.rgb*6.*vec3(1.131,.984,.769);      // 夜の灯りの地図は明るさだけ。色はここで付ける（外灯と室内の灯りの中ほどの、少し黄色い白）
 #ifdef CLEAR
   gA=b.w;
 #endif

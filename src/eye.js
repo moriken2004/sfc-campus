@@ -28,6 +28,6 @@ export class Eye {
   }
   sum() {
     const { d, w } = this; let s = 0, n = 0; for (let i = 0; i < w.length; i++) { const f = j => (d[i * 4 + j] / 255) ** 2.2, l = .2126 * f(0) + .7152 * f(1) + .0722 * f(2); s += Math.log(l + .004) * w[i]; n += w[i]; }
-    this.lum = Math.exp(s / n) / this.k0 ** .85; this.want = (this.key / this.lum) ** .62;
+    this.lum = Math.exp(s / n) / this.k0 ** .85; const r = this.key / this.lum; this.want = r ** (r > 1 ? .62 : .95);      // まぶしいほう（夜に、灯りのついた室内へ入る）は、強めに絞る
   }
 }
