@@ -8,7 +8,7 @@ export const LAWNV = LAWN.replace('uniform sampler2D uTurf','uniform highp sampl
 export const COM = /* glsl */`
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 #define PI 3.14159265
-uniform vec3 uSunD, uSunC, uAmbU, uAmbD, uNear, uEye; uniform float uTime, uWind, uSnow, uWet, uLamp, uHard; uniform sampler2D uPal, uGnd, uGrime; uniform vec4 uTopBox, uHaze;
+uniform vec3 uSunD, uSunC, uAmbU, uAmbD, uNear, uEye; uniform float uTime, uWind, uSnow, uWet, uLamp, uNite, uHard; uniform sampler2D uPal, uGnd, uGrime; uniform vec4 uTopBox, uHaze;
 float h1(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 vec4 pal(float l,int k){ return texelFetch(uPal,ivec2(k,int(l+.5)),0); }
@@ -17,7 +17,7 @@ vec4 pal(float l,int k){ return texelFetch(uPal,ivec2(k,int(l+.5)),0); }
 export const LEAF = SHADOW + FIRE + /* glsl */`
 uniform float uWin; vec3 under(float a,float h){ float k=(1.-(.46+.54*a))*(1.-.55*uWin)*(1.-smoothstep(1.2,8.,h)); return mix(vec3(1.),vec3(.88,1.,.72),min(1.,k*1.6))*(1.-k); }      // a: 地面で空の見える量、h: 地面からの高さ
 vec3 tint(vec3 c,float id,float mixd){ float a=h1(id*1.37+3.1), b=h1(id*2.71+9.4); c*=.84+.32*a; vec3 o=vec3(1.20,1.01,.80), g=vec3(.80,.99,1.12); return c*mix(vec3(1.),b<.5?mix(o,vec3(1.),b*2.):mix(vec3(1.),g,b*2.-1.),mixd*.75); }
-vec3 leafLit(vec3 al,vec3 tr,vec3 N,vec3 V,float occ,float sh,vec3 wp,float z0){ if(uBnN>0){ float k=min(1.,burnt(wp).x); al=mix(al,vec3(.014,.012,.010),k*.94); tr*=1.-k; } float nl=dot(N,uSunD), f=clamp(nl*.80+.10,0.,1.)*.70, b=clamp(.22-nl*.78,0.,1.)*(.42+.7*pow(max(0.,dot(-V,uSunD)),3.)); vec4 g=texture2D(uGnd,(wp.xy-uTopBox.xy)/uTopBox.zw); vec3 lamp=g.rgb*g.rgb*vec3(2.45,2.05,1.50)*uLamp*exp(-max(0.,wp.z-z0)*.42);
+vec3 leafLit(vec3 al,vec3 tr,vec3 N,vec3 V,float occ,float sh,vec3 wp,float z0){ if(uBnN>0){ float k=min(1.,burnt(wp).x); al=mix(al,vec3(.014,.012,.010),k*.94); tr*=1.-k; } float nl=dot(N,uSunD), f=clamp(nl*.80+.10,0.,1.)*.70, b=clamp(.22-nl*.78,0.,1.)*(.42+.7*pow(max(0.,dot(-V,uSunD)),3.)); vec4 g=texture2D(uGnd,(wp.xy-uTopBox.xy)/uTopBox.zw); vec3 lamp=g.rgb*g.rgb*vec3(2.45,2.05,1.50)*uLamp*exp(-max(0.,wp.z-z0)*.42)+uNite*.0015*vec3(.66,.82,1.);
   float ks=uSnow*smoothstep(.10,.62,N.z+.25*(occ-.5)); al=mix(al,vec3(.80,.83,.88),ks); tr*=1.-ks; vec3 am=mix(uAmbD*(.5+.5*occ),uAmbU,clamp(N.z*.5+.5,0.,1.))*mix(.46,1.,occ); vec3 ud=under(g.a,max(0.,wp.z-z0)*2.5); am*=ud; vec3 c=al*(uSunC*sh*f*mix(.55,1.,occ)+am*.62)+tr*(uSunC*sh*b*mix(.35,1.,occ)+am*.20)+al*lamp; if(uFlN>0) c+=al*fireLit(wp,N,.4)+tr*fireLit(wp,-N,.3)*.7; float fr=1.-max(0.,dot(N,V)); c+=uAmbU*ud*(.010+.035*fr*fr*fr)*clamp(N.z*.7+.4,0.,1.)*mix(.2,1.,occ)*(1.-ks);      // 葉のつや: 空が白っぽく映る
   c=mix(vec3(dot(c,vec3(.25,.65,.10))),c,.84); return c/PI; }
 `;
@@ -43,7 +43,7 @@ void main(){ vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N; vec3 g=texture2D(uG
 #else
  if(vI.x<1.&&ign(gl_FragCoord.xy)>vI.x) discard; { float h=bark(vU); vec3 px=dFdx(vW), py=dFdy(vW), r1=cross(py,N), r2=cross(N,px); float dt=dot(px,r1); N=normalize(abs(dt)*N-sign(dt)*(dFdx(h)*r1+dFdy(h)*r2)*.045*smoothstep(.35,1.7,length(vViewPosition))); l*=clamp(.35+1.30*h,.45,1.35); float m=texture2D(uGrime,vec2(vU.x*.9+.17,vU.y*.42)).g*.6+texture2D(uGrime,vec2(vU.x*2.3,vU.y*1.1+.4)).r*.4; l*=mix(1.18,.74,smoothstep(.47,.54,m)); } vec3 al=pal(vI.z,3).rgb*l*(.88+.24*h1(vI.y*3.7)); al=mix(vec3(dot(al,vec3(.3,.6,.1))),al,.72); al=mix(al,al*vec3(.72,.86,.62),.5*smoothstep(.4,.7,g.b)*smoothstep(3.,.2,vH)); al*=1.-.35*uWet;
  vec3 V=normalize(cameraPosition-vW); float sh=sunS(vW+N*.05+uSunD*.13); if(uBnN>0) al=mix(al,vec3(.014,.013,.012),min(1.,burnt(vW).x)*.95); vec4 gl=texture2D(uGnd,(vW.xy-uTopBox.xy)/uTopBox.zw); al=mix(al,vec3(.80,.83,.88),uSnow*max(smoothstep(.35,.8,N.z),.5*smoothstep(.55,.9,dot(N.xy,vec2(-.6,.8))*g.r*1.8)*step(vH,9.)));
- vec3 am=mix(uAmbD,uAmbU,N.z*.5+.5)*mix(.75,.42,smoothstep(1.5,5.,vH))*under(gl.a,vH)*mix(.45,1.,smoothstep(-.05,.55,vH)); al*=mix(.62,1.,smoothstep(0.,.45,vH)); vec3 col=al/PI*(uSunC*sh*max(0.,dot(N,uSunD))+fireLit(vW,N,.1)+am+gl.rgb*gl.rgb*vec3(2.45,2.05,1.50)*uLamp*exp(-vH*.42)); ${END}
+ vec3 am=mix(uAmbD,uAmbU,N.z*.5+.5)*mix(.75,.42,smoothstep(1.5,5.,vH))*under(gl.a,vH)*mix(.45,1.,smoothstep(-.05,.55,vH)); al*=mix(.62,1.,smoothstep(0.,.45,vH)); vec3 col=al/PI*(uSunC*sh*max(0.,dot(N,uSunD))+fireLit(vW,N,.1)+am+gl.rgb*gl.rgb*vec3(2.45,2.05,1.50)*uLamp*exp(-vH*.42)+uNite*.0018*vec3(.66,.82,1.)); ${END}
 #endif
 }`;
 

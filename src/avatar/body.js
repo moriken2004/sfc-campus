@@ -9,7 +9,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), V = a => new T.V
 
 // ── 光の受け方（構内の光に合わせる。uber.js の AO の節と同じ考え方）
 const PARS = /* glsl */`
-uniform sampler2D uGnd, uGrime; uniform vec4 uTopBox, uHaze; uniform float uWet, uSnow, uLamp, uTime, uWetB, uSz, uOwnOn; uniform vec3 uSunD, uSunC; uniform highp ${SHS} uOwn; uniform mat4 uOwnM;
+uniform sampler2D uGnd, uGrime; uniform vec4 uTopBox, uHaze; uniform float uWet, uSnow, uLamp, uNite, uTime, uWetB, uSz, uOwnOn; uniform vec3 uSunD, uSunC; uniform highp ${SHS} uOwn; uniform mat4 uOwnM;
 varying vec3 vWP, vWN; varying vec4 vA; float gSh, gV, gAO; vec3 gL, gNs;
 ${SHADOW}${FIRE}
 // 自分の体が落とす影（鼻・あご・前髪・肩ひも）。体だけを写した細かい影の地図を使う
@@ -22,7 +22,7 @@ const LIGHTS = T.ShaderChunk.lights_fragment_begin.replace(/directLight\.color \
 const FN = '( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight )';
 const AMB = /* glsl */`
 { float v=min(gV,1.2), w_=clamp(gV,0.,1.); vec3 ao=AOC; reflectedLight.indirectDiffuse*=v*ao; reflectedLight.indirectDiffuse+=vec3(.155,.147,.126)*uSunC*max(uSunD.z,0.)*(w_*(1.-w_)*1.4+w_*.42*(.5-.5*gNs.z))*diffuseColor.rgb*RECIPROCAL_PI*ao;
-  float so=clamp(pow(clamp(dot(normal,normalize(vViewPosition)),0.,1.)+gAO,exp2(-8.*roughnessFactor-1.))-1.+gAO,0.,1.); reflectedLight.indirectSpecular*=min(1.,v*1.2)*so; reflectedLight.indirectDiffuse+=gL*uLamp*1.7*diffuseColor.rgb*ao; if(uFlN>0) reflectedLight.directDiffuse+=fireLit(vWP,gNs,.25)*diffuseColor.rgb*RECIPROCAL_PI*ao; }
+  float so=clamp(pow(clamp(dot(normal,normalize(vViewPosition)),0.,1.)+gAO,exp2(-8.*roughnessFactor-1.))-1.+gAO,0.,1.); reflectedLight.indirectSpecular*=min(1.,v*1.2)*so; reflectedLight.indirectDiffuse+=(gL*uLamp*1.7+uNite*.0008*vec3(.66,.82,1.))*diffuseColor.rgb*ao; if(uFlN>0) reflectedLight.directDiffuse+=fireLit(vWP,gNs,.25)*diffuseColor.rgb*RECIPROCAL_PI*ao; }
 `;
 const VERT = 'varying vec3 vWP, vWN; varying vec4 vA; attribute vec4 aA; attribute float aB;\n', VEND = 'if(aB>0.){ vec4 q_=projectionMatrix*vec4(mvPosition.xyz*(1.+aB/max(length(mvPosition.xyz),.05)),1.); gl_Position.z=q_.z/q_.w*gl_Position.w; }      // 服の下の肌・ズボンの中のくつは、奥へずらして描く（突き抜けて見えない）\nvWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal); vA=aA;\n';
 // k: 材質の名前, o: 差し込む式 { pars, map, rough, nor, body, amb, vert, vend, end }

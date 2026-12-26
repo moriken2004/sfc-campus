@@ -17,5 +17,6 @@ export class Glow {
 }` });
     this.o = new T.Mesh(g, this.m); this.o.name = 'glow'; this.o.frustumCulled = false; this.o.renderOrder = 7; this.o.visible = false; scene.add(this.o);
   }
-  set(on, weather, exposure) { this.o.visible = on && this.n > 0; this.m.uniforms.uS.value = { rain: 1.7, snow: 1.6, fog: 2.6 }[weather] || 1.1; this.m.uniforms.uK.value = 1.5 / exposure; }
+  set(on, weather, exposure, night) { this.o.visible = on && this.n > 0; this.m.uniforms.uS.value = { rain: 1.7, snow: 1.6, fog: 2.6 }[weather] || 1.1; this.m.uniforms.uK.value = this.k = (night ? 1 : 1.5) / exposure; }
+  fit(k) { this.m.uniforms.uK.value = this.k / k; }      // 目が慣れて画面を明るくしても、にじみは同じ明るさに見せる
 }

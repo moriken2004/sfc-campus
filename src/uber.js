@@ -3,7 +3,7 @@ import * as T from '../lib/three.module.min.js';
 
 export const U = {   // 全部の面で共有する値
   uTab: { value: null }, uDet: { value: null }, uGrime: { value: null }, uTop: { value: null }, uGnd: { value: null },
-  uTopBox: { value: new T.Vector4(-350, -270, 480, 540) }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uLamp: { value: 0 }, uTime: { value: 0 }, uAmb: { value: new T.Vector3(1, 1, 1) },
+  uTopBox: { value: new T.Vector4(-350, -270, 480, 540) }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uLamp: { value: 0 }, uNite: { value: 0 }, uTime: { value: 0 }, uAmb: { value: new T.Vector3(1, 1, 1) },
   uGrass: { value: new T.Vector3(1, 1, 1) }, uDyn: { value: null }, uDynM: { value: new T.Matrix4() }, uDynOn: { value: 0 }, uHaze: { value: new T.Vector4(.6, .7, .8, .00004) }, uPics: { value: null }, uPicE: { value: 1 }, uRoom: { value: 1 }
 };
 
@@ -60,7 +60,7 @@ vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTop
 `;
 
 export const HEAD = /* glsl */`
-uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
+uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uNite, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
 float lawnTex(vec3 wp,vec3 n){ vec2 pq=n.z<.5?vec2(dot(wp.xy,normalize(vec2(-n.y,n.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; return mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); }      // 芝の葉の濃淡
 uniform sampler2D uDyn; uniform mat4 uDynM; uniform float uDynOn;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
@@ -127,7 +127,7 @@ const AO = /* glsl */`
     float w_=max(gWet,gM); if(w_>.05) reflectedLight.directSpecular+=fireSpec(vWP,R_,mix(roughnessFactor*.5,.03,gPd))*mix(.02+.98*pow(1.-c_,5.),.6,gM)*w_;
 #endif
   }
-  reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*.6:uLamp*1.7)*diffuseColor.rgb; }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
+  reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*mix(.6,.45,uNite):uLamp*mix(1.7,1.5,uNite))*diffuseColor.rgb; reflectedLight.indirectDiffuse+=uNite*(uLMon>.5?.0004:mix(.0016,.0005,smoothstep(.10,.55,gVis)))*vec3(.66,.82,1.)*(diffuseColor.rgb+(uLMon>.5?0.:.06)); }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
 `;
 
 const SURF = /* glsl */`
