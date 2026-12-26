@@ -8,9 +8,9 @@ const FG = ['index', 'middle', 'ring', 'little'], D2 = Math.PI / 180;
 const HAND = { index: [[4, 3, 8, 10], [-1, 20, 46, 60], [0, 46, 114, 146]], middle: [[0, 4, 9, 11], [0, 26, 56, 72], [1, 52, 124, 160]], ring: [[-3, 5, 11, 13], [2, 31, 64, 82], [2, 56, 130, 168]], little: [[-9, 6, 12, 14], [4, 35, 68, 86], [3, 58, 130, 168]], thumb: [[36, 12, 26, 10, 24, 10, 15], [22, 15, 6, 16, 0, 20, 30], [16, 26, -14, 36, -38, 40, 45]] };
 
 export class Avatar {
-  // map.col に floor(x, y, z0, dn) があればよい。who: 'm' | 'f'
+  // map.col に floor(x, y, z0, dn) があればよい。who: 人の種類（looks.js。1 文字目が形の組）
   static async load(scene, map, { quality = 'high', who = 'm', base = './data/', seed = 1 } = {}) {
-    const dir = base + 'avatar/', [skel, data] = await Promise.all([fetch(dir + (who === 'f' ? 'skel_f.json' : 'skel.json')).then(r => { if (!r.ok) throw new Error('骨 ' + r.status); return r.json(); }), loadMotion(dir)]); let body = null; if (typeof location === 'undefined' || !/[?&]capsule/.test(location.search)) try { const { Body } = await import('./body.js'); body = await Body.load({ base: dir, dir, quality, who, skel, map }); } catch (e) { console.info('体の代わりに筒を使う: ' + e.message); }
+    const dir = base + 'avatar/', [skel, data] = await Promise.all([fetch(dir + (who[0] === 'f' ? 'skel_f.json' : 'skel.json')).then(r => { if (!r.ok) throw new Error('骨 ' + r.status); return r.json(); }), loadMotion(dir)]); let body = null; if (typeof location === 'undefined' || !/[?&]capsule/.test(location.search)) try { const { Body } = await import('./body.js'); body = await Body.load({ base: dir, dir, quality, who, skel, map }); } catch (e) { console.info('体の代わりに筒を使う: ' + e.message); }
     return new Avatar(scene, map, body || dummy(skel), skel, data, seed);
   }
   constructor(scene, map, body, skel, data, seed) {
@@ -42,7 +42,7 @@ export class Avatar {
     const B = this.bones, D = U.uBoD.value.copy(U.uSunD.value), X = U.uBoX.value, Y = U.uBoY.value, C = U.uBoC.value.setFromMatrixPosition(B.spine.matrixWorld); if (D.z < .03 || this.fade < .3) { U.uBoN.value = 0; return; }
     X.set(-D.y, D.x, 0); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(D, X); let n = 0; const J = k => { const e = B[k].matrixWorld.elements; return [e[12] - C.x, e[13] - C.y, e[14] - C.z]; }, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
     const rod = (a, b, r) => { U.uBoA.value[n].set(a[0] * X.x + a[1] * X.y, a[0] * Y.x + a[1] * Y.y + a[2] * Y.z, b[0] * X.x + b[1] * X.y, b[0] * Y.x + b[1] * Y.y + b[2] * Y.z); U.uBoR.value[n++] = r; }, nk = J('neck'), hd = J('head'), ch = J('upperChest'), hp = J('hips'), sL = J('upperArmL'), sR = J('upperArmR'), up = mix(nk, hd, 1.9), y = this.root.rotation.z, bk = p => [p[0] - Math.cos(y) * .17, p[1] - Math.sin(y) * .17, p[2]];
-    rod(mix(hd, up, .35), mix(hd, up, 1.35), .088); rod(nk, hd, .055); rod(sL, sR, .062); rod(ch, hp, .125); if (B.bag) rod(bk(mix(ch, hp, .02)), bk(mix(ch, hp, .72)), .125);
+    rod(mix(hd, up, .35), mix(hd, up, 1.35), .088); rod(nk, hd, .055); rod(sL, sR, .062); rod(ch, hp, .125); if (B.bag && this.body.bag !== false) rod(bk(mix(ch, hp, .02)), bk(mix(ch, hp, .72)), .125);
     for (const s of 'LR') { const a = s === 'L' ? sL : sR, o = s === 'L' ? sR : sL, e = J('lowerArm' + s), h = J('hand' + s), l = J('upperLeg' + s), k = J('lowerLeg' + s), f = J('foot' + s), t = J('toes' + s); rod(mix(a, o, .2), l, .082); rod(a, e, .05); rod(e, h, .038); rod(h, mix(e, h, 1.5), .034); rod(l, k, .074); rod(k, f, .052); rod(f, mix(f, t, 1.4), .04); } U.uBoN.value = n;
   }
   // カメラから体の中心の線までの長さ
@@ -50,6 +50,7 @@ export class Avatar {
   // 爆風で飛ばされる。dir: 押される向き [x, y, z], power: 0〜1 ほど。動けるようになるまでの秒を返す
   knock(dir, power = 1) { return this.motion.knock(dir, power); }
   wave() { this.motion.wave(); }
+  dispose() { this.root.removeFromParent(); this.body.dispose?.(); }
 }
 const Q0 = new T.Quaternion(), YA = new T.Vector3(0, 1, 0), EU = new T.Euler(), V1 = new T.Vector3(), V2 = new T.Vector3(), V3 = new T.Vector3(), V4 = new T.Vector3();
 

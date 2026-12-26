@@ -2,7 +2,7 @@
 import * as T from '../lib/three.module.min.js';
 import { lean } from './lean.js';
 import { loadMap } from './map.js';
-import { Eye } from './eye.js'; import { CMP } from './uber.js';
+import { Eye } from './eye.js'; import { CMP } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
 const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
 const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
 // 葉の縁は透明度で塗る点の数を決める。透明度つきの描画面だと、縁からページの地の色がのぞく
@@ -37,9 +37,10 @@ doll.update = dt => {
     doll.limb.forEach((g, i) => { g.rotation.y = Math.sin(P.step * 1 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * am * (i > 1 ? .8 : 1); });
   const k = P.down ? Math.min(1, (doll.kt = (doll.kt || 0) + dt) / .4) * Math.min(1, P.down / .9) : 0; doll.rotation.y = 1.5 * k * (doll.kd || 1); doll.position.z += .16 * k;
 };
-let av = doll, loading = false;
-  const body = async () => { loading = true; try { const { Avatar } = await import('./avatar/avatar.js'), a = await Avatar.load(S, map, { quality, who: Q.get('who') || 'm', base: './data/' });
-  doll.visible = false; av = window.avatar = a; } catch (e) { console.info('人形のまま動かす: ' + e.message); } loading = false; };
+let av = doll, loading = false, nth = 0, who; try { who = localStorage.sfcWho; } catch { } who = kindOf(Q.get('who') || who);
+  // 人を出す・替える。形の組が同じなら色を替えるだけ、違えば読み込みが終わるまで今の人のまま待つ
+  const body = async () => { const n = ++nth, old = av, id = who; if (old !== doll && old.body.wear && old.body.who === id[0]) return old.body.wear(id); loading = old === doll; try { const { Avatar } = await import('./avatar/avatar.js'), a = await Avatar.load(S, map, { quality, who: id, base: './data/' }); if (n !== nth) return a.dispose();
+  old.visible = false; av = window.avatar = a; if (old !== doll) setTimeout(() => old.dispose(), 900); } catch (e) { console.info('人形のまま動かす: ' + e.message); } if (n === nth) loading = false; };
 
 // ── 操作
 const fly = () => { P.fly = !P.fly; P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
@@ -155,7 +156,9 @@ let rec = null; $('#rec').addEventListener('click', e => {
 
 // ── 季節・天気・時刻
 function size() { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', size); size();
-async function apply() { await map.set(st); $$('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(st[b.dataset.k]) === b.dataset.v)); $('#hour').value = st.hour;
+const people = () => { $('#who').innerHTML = Object.keys(LOOKS).map((k, i) => `<button data-w="${k}" aria-label="${k[0] === 'f' ? '女子学生' : '男子学生'} ${i % 3 + 1}" aria-pressed="${k === who}">${icon(k, st.season !== 'summer')}</button>`).join(''); };
+$('#who').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (!b || b.dataset.w === who) return; who = b.dataset.w; try { localStorage.sfcWho = who; } catch { } people(); body(); });
+async function apply() { await map.set(st); people(); $$('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(st[b.dataset.k]) === b.dataset.v)); $('#hour').value = st.hour;
   $('#ht').textContent = `${Math.floor(st.hour)}:${String(Math.round(st.hour % 1 * 60)).padStart(2, '0')}`; $('#sky').textContent = [$('[data-k=season][aria-pressed=true]')?.textContent, $('[data-k=weather][aria-pressed=true]')?.textContent, $('#ht').textContent].join('　'); }
   $('#sky').addEventListener('click', e => e.currentTarget.setAttribute('aria-expanded', $('#ui').classList.toggle('on')));
 $$('[data-k]').forEach(b => b.addEventListener('click', () => { st[b.dataset.k] = b.dataset.v; if (st.season === 'summer' && st.weather === 'snow') st.weather = 'clear'; apply(); b.blur(); }));
