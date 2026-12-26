@@ -61,6 +61,7 @@ vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTop
 
 export const HEAD = /* glsl */`
 uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
+float lawnTex(vec3 wp,vec3 n){ vec2 pq=n.z<.5?vec2(dot(wp.xy,normalize(vec2(-n.y,n.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; return mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); }      // 芝の葉の濃淡
 uniform sampler2D uDyn; uniform mat4 uDynM; uniform float uDynOn;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 vec3 h32(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yxz+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
@@ -165,10 +166,10 @@ const SURF = /* glsl */`
   vec3 g1=texture2D(uGrime,Np.z>.6?wp.xy/9.:vec2(uv.x/4.3,uv.y/9.)).rgb, g2=texture2D(uGrime,Np.z>.6?wp.xy/31.:uv/17.).rgb; float por=d.z;
   gB*=mix(1.,(.90+.20*g1.b)*(.92+.16*g2.b),por*(kind==4.?.6:1.)*.8);
   if(kind>8.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); float r=abs(vU.y), n3=texture2D(uGrime,wp.xy/1.9).b;
-    if(kind<9.5){ float am=.04+(g1.b-.5)*.10+(g2.b-.5)*.10+.36*smoothstep(.50,.86,r+(g1.b-.5)*.55), fr=clamp(max(fw.x/.93,fw.y/.30)*2.2-.35,0.,1.); gB=mix(gB,L_,mix(smoothstep(-.012,.02,am+(n3-.5)*.17-eD),clamp(am*5.,0.,1.)*.75,fr)); }
+    if(kind<9.5){ float am=.04+(g1.b-.5)*.10+(g2.b-.5)*.10+.36*smoothstep(.50,.86,r+(g1.b-.5)*.55), fr=clamp(max(fw.x/.93,fw.y/.30)*2.2-.35,0.,1.); float m_=mix(smoothstep(-.012,.02,am+(n3-.5)*.17-eD),clamp(am*5.,0.,1.)*.75,fr); gB=mix(gB,L_*mix(.72,1.,smoothstep(5.,24.,dist))*mix(1.,lawnTex(wp,N0),.55*smoothstep(60.,6.,dist)),m_); gR=mix(gR,.95,m_); gN=normalize(mix(gN,N0,m_*.7)); }
     else gB=mix(L_,vec3(.153,.174,.110)*(.80+.40*n3),smoothstep(.64,.28,r+(g1.b-.5)*.45+(n3-.5)*.30)); }
   gGr=kind==4.||kind==10.?1.:0.;
-  if(kind==4.){ if(b.y<5.5&&c.x==0.){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl)*mix(.72,1.,smoothstep(5.,24.,dist)); vec2 pq=N0.z<.5?vec2(dot(wp.xy,normalize(vec2(-N0.y,N0.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; float l=mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); gB=L_*mix(1.,l,.55*smoothstep(60.,6.,dist)); } else { float br=.42*smoothstep(.42,.66,g1.b*.55+g2.b*.50); br=mix(br,.70+.30*br,uWin); gB=mix(gB,vec3(.369,.300,.169)*dot(gB,vec3(1.597,5.373,.542)),br); /* 枯れた色へ。明るさだけを残す（掛け算で赤と青を足すと、緑でない面が冬にピンクになる） */ } }
+  if(kind==4.){ if(b.y<5.5&&c.x==0.){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl)*mix(.72,1.,smoothstep(5.,24.,dist)); gB=L_*mix(1.,lawnTex(wp,N0),.55*smoothstep(60.,6.,dist)); } else { float br=.42*smoothstep(.42,.66,g1.b*.55+g2.b*.50); br=mix(br,.70+.30*br,uWin); gB=mix(gB,vec3(.369,.300,.169)*dot(gB,vec3(1.597,5.373,.542)),br); /* 枯れた色へ。明るさだけを残す（掛け算で赤と青を足すと、緑でない面が冬にピンクになる） */ } }
 #ifdef NET
   { vec2 q=abs(fract(uv/.05)-.5); float w=max(fw.x,fw.y)/.05; float f=1.-smoothstep(.42-w,.42+w,max(q.x,q.y)); if(uHard>.5){ if(w<.5?f>.5:h32(gl_FragCoord.xy).x>.18) discard; } else { diffuseColor.a=mix(1.-f,.19,smoothstep(.25,.6,w)); if(diffuseColor.a<.04) discard; } }
 #endif
