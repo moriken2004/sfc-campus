@@ -34,13 +34,13 @@ export class Show {
       s.puff = o => { const c = o.kind === 'crawl'; if (o.v && (c || o.kind === 'dust')) o = this.slope(o); f(c ? { ...o, p: [o.p[0], o.p[1], o.p[2] - Math.min(.7, .16 * (o.r || 1))] } : o); }; return s; }),
       part('./sparks.js', m => new m.Sparks(post, { quality })), part('./shock.js', m => new m.Shock(post)), part('./streak.js', m => { this.halo = new m.Halo(post, map); return new m.Streaks(post, scene); })] : [];
     [this.smoke, this.sparks, this.shock, this.streak] = await Promise.all(fx); this.cut = await part('./cut.js', m => new m.Cut(map));
-      this.phys = this.cut && await part('./phys.js', m => m.Phys.create(map, this.cut)); this.rooms = this.cut && await part('./room.js', m => new m.Rooms(map, this.cut, this.phys));
+      this.phys = this.cut && await part('./phys.js', m => m.Phys.create(map, this.cut)); this.rooms = this.cut && await part('./room.js', m => new m.Rooms(map, this.cut, this.phys).load());
       this.glass = await part('./glass.js', m => new m.Glass(map, this.cut, this.phys)); this.collapse = this.phys && await part('./collapse.js', m => new m.Collapse(map, this.cut, this.phys, this.rooms));
       this.flora = await part('./flora.js', m => new m.Flora(map, this.phys, { sparks: this.sparks, smoke: this.smoke, sound: this.sound, scene, quality }));
     this.do('phys', 'on', 'hit', h => this.hit(h)); this.do('phys', 'on', 'person', h => this.struck(h)); this.do('phys', 'person', this.P); if (this.flora) this.flora.on = (k, o) => this.leaf(k, o);
       this.do('rooms', 'on', 'spark', o => this.spark(o)); this.do('glass', 'on', 'break', o => this.sound.glass(o)); this.do('collapse', 'on', 'puff', o => this.puffs(o));
       this.do('collapse', 'on', 'sound', o => this.noise(o)); this.do('collapse', 'on', 'shake', o => this.jolt(o.p, o.power ?? o.a ?? 1, o.t)); this.do('collapse', 'on', 'phase', o => this.phase(o));
-      this.do('collapse', 'on', 'loose', o => this.do('flora', 'toss', o.list, o)); try { await this.warm(); } catch (e) { this.oops('下ごしらえ', e); this.reset(); }
+      this.do('collapse', 'on', 'loose', o => this.do('flora', 'toss', o.list, o)); try { const I = this.rooms?.inside, w = I?.probe(); if (w) { await this.prep(w.o); await this.touch([w.o]); I.onPrep = o => this.touch([o]); } await this.warm(); } catch (e) { this.oops('下ごしらえ', e); this.reset(); }
   }
   used = new WeakSet();      // 1 度使ったことのある計算プログラム（初めて使うときに、GPU の側の組み立てで止まることがある）
   // GPU の計算プログラムを裏で作ってもらう（出来るまで待つ間も、画面は動き続ける）。w = 明かりのもとになる場面、t = 描く先（null = 画面と同じ、現像つき）

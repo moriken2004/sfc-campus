@@ -11,6 +11,8 @@ Object.assign(U, { uSunD: { value: new T.Vector3(0, 0, 1) }, uSunC: { value: new
 // 壊す演出（fx/）が書き込む値。火の光: 位置と届く半径、強さと玉の半径。焦げ: 球の中心と半径、濃さ（正 = すす、負 = ほこり）。煙の影: 太陽の側から見た煙の濃さの絵。飛ぶ塊: 番号ごとの、もとの位置 → 今の位置の行列の表（4×N）
 const many = (n, f) => Array.from({ length: n }, f);
 Object.assign(U, { uFlN: { value: 0 }, uFlP: { value: many(6, () => new T.Vector4(0, 0, -999, 1)) }, uFlC: { value: many(6, () => new T.Vector4(0, 0, 0, 1)) }, uBnN: { value: 0 }, uBnP: { value: many(24, () => new T.Vector4(0, 0, -999, 1)) }, uBnK: { value: many(24, () => 0) }, uSmS: { value: null }, uSmM: { value: new T.Matrix4() }, uSmOn: { value: 0 }, uPc: { value: null } });
+// 棟の中の部屋（fx/room.js）。C = 穴の中心と半径、A = 奥への向き・下と上の高さ、B = 幅の両端・奥行き・窓から入る光、L = 灯りの色・天井までの高さ（負なら間仕切りの無い部屋）
+Object.assign(U, { uRmN: { value: 0 }, uRmC: { value: many(8, () => new T.Vector4()) }, uRmA: { value: many(8, () => new T.Vector4()) }, uRmB: { value: many(8, () => new T.Vector4()) }, uRmL: { value: many(8, () => new T.Vector4()) } });
 // 歩く人の影: 棒の数、体のまん中、太陽の向き、それに直角な 2 つの軸、棒の両端（平面の上）と太さ
 Object.assign(U, { uBoN: { value: 0 }, uBoC: { value: new T.Vector3() }, uBoD: { value: new T.Vector3(0, 0, 1) }, uBoX: { value: new T.Vector3(1, 0, 0) }, uBoY: { value: new T.Vector3(0, 1, 0) }, uBoA: { value: many(20, () => new T.Vector4()) }, uBoR: { value: many(20, () => 0) } });
 
@@ -49,6 +51,20 @@ vec3 fireLit(vec3 p, vec3 n, float w){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if
 vec3 fireSpec(vec3 p, vec3 r, float ro){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float l=length(d)+1e-3, b=min(uFlC[i].w/l,1.2), w=b+ro*1.4, a=acos(clamp(dot(r,d/l),-1.,1.)), f=clamp(1.-l/(uFlP[i].w*2.),0.,1.); s+=uFlC[i].rgb/(3.1416*max(uFlC[i].w*uFlC[i].w,.1))*smoothstep(w*1.3,w*.45,a)*(b*b)/(w*w)*f; } return s; }
 // 焦げ（x）と、積もったほこり（y）
 vec2 burnt(vec3 p){ if(uBnN==0) return vec2(0.); vec2 q=p.xy+p.z*vec2(.83,.71); float g=(texture2D(uGrime,q/6.1).b-.5)*1.3+(texture2D(uGrime,q/1.7+.37).r-.5)*.9; vec2 s=vec2(0.); for(int i=0;i<24;i++){ if(i>=uBnN) break; float r=length(p-uBnP[i].xyz)/uBnP[i].w, k=uBnK[i]; if(k>0.) s.x=max(s.x,k*smoothstep(1.,.25,r+g*.45)); else s.y=max(s.y,-k*smoothstep(1.,.2,r+g*.35)); } return s; }
+`;
+
+// 壊した棟の中の明るさ。窓は奥ほど暗く、破った穴は、穴の大きさと離れ方と面の向きで決まる（uGnd・topUV・gV0 の宣言より後ろに置く）
+export const ROOM = /* glsl */`
+uniform highp int uRmN; uniform highp vec4 uRmC[8], uRmA[8], uRmB[8], uRmL[8];
+void roomLit(vec3 p, vec3 N, float lm, inout float vis, inout vec3 gl, inout vec3 gRm){ float o=0., q=-1.; int j=-1; for(int i=0;i<uRmN;i++){ vec4 A=uRmA[i], C=uRmC[i], B=uRmB[i]; vec3 d=p-C.xyz; float v=dot(d.xy,A.xy), u=dot(d.xy,vec2(A.y,-A.x)); if(v>B.z||u<B.x||u>B.y||p.z>A.w||p.z<A.z-(v<.03?2.5:0.)) continue;      // くり返しでは、どの部屋かを探すだけ。重い計算をこの中に置くと、部屋が無くても全部の面が遅くなる（1 コマ 1.6〜2 倍。2026-12-26 に実測）
+  if(v<.03){ if(v>-2.5&&lm<.5) o=max(o,mix(.36,.56,smoothstep(-.1,-1.,v))); continue; }      // 外の壁より手前の、焼いた光の地図を持たない面（こぼれた塊、むき出しの梁の先）
+  float w=C.w*C.w/(C.w*C.w+dot(d,d)); if(w>q){ q=w; j=i; } }      // いくつも重なるときは、大きく近い穴の部屋
+ if(j>=0){ vec4 C=uRmC[j], A=uRmA[j], B=uRmB[j], L=uRmL[j]; vec2 T=vec2(A.y,-A.x); vec3 d=p-C.xyz; float v=dot(d.xy,A.xy);
+  // すみの暗がり: 床・天井・間仕切り（5.4 m おき）・奥の壁（6.5 m）との境めほど暗い。L.w = 天井までの高さ（負なら間仕切りの無い部屋）
+  float ch=abs(L.w), z=p.z-A.z-.25, U=dot(p.xy,T), cl=L.w>0.?1.:0.; vec3 e=vec3(mix(9.,abs(fract(U/5.4+.5)-.5)*5.4,cl),mix(9.,abs(v-6.5),cl),min(abs(z),abs(ch-z))), n=abs(vec3(dot(N.xy,T),dot(N.xy,A.xy),N.z)), k3=mix(mix(vec3(.58),vec3(1.),smoothstep(0.,1.2,e)),vec3(1.),smoothstep(.4,.8,n)); float k=k3.x*k3.y*k3.z*(z>ch+.02?.45:1.);
+  float l=length(d)+1e-3, R=C.w*C.w, s=k*(B.w*exp(-.42*v)+1.1*R/(R+l*l)*clamp(v/l+.25,0.,1.)*(.35+.65*max(-dot(N,d)/l,0.)));
+  float sc=1.+.20*cos(2.618*(v-1.2))*smoothstep(.5,.9,n.x)*smoothstep(ch-1.6,ch-.2,z); gRm=L.rgb*k*sc*(.64*mix(.66,1.16,smoothstep(0.,ch*.8,z))+(N.z>0.?.36:.30)*N.z)*(z>ch+.02?.12:1.)*mix(dot(N.xy,A.xy)<-.3?.30:.8,1.,smoothstep(.1,.6,v));      // 天井の灯り: 床と机の上がいちばん明るく、壁は上ほど明るくて灯りの列に合わせてむら、天井は照り返しだけ。窓ぎわの布の、外を向いた面は、透けた光だけ
+ float g=smoothstep(.78,.5,textureLod(uGnd,topUV(p.xy+N.xy*.35*lm),0.).a); vis=mix(vis,gV0*min(s+.012,1.),g); gRm*=g; gl*=1.-g; } if(o>0.) vis=max(vis,gV0*o); }
 `;
 
 // 芝の色。むらの地図（土・明るさ・枯れ具合）と伸び具合の地図から決める（Blender 版 kit/mats_x_turf.py と同じ色）
@@ -90,7 +106,7 @@ export function uber(o = {}) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
       .replace('#include <beginnormal_vertex>', '\n#ifdef PIECE\n mat4 pM=pieceM(); vec3 objectNormal=mat3(pM)*normal; vWN=objectNormal; vRN=normal;\n#else\n vec3 objectNormal=normal; { mat3 q=mat3(modelMatrix); vec3 sc=vec3(length(q[0]),length(q[1]),length(q[2]));\n#ifdef USE_INSTANCING\n mat3 im=mat3(instanceMatrix); vec3 si=vec3(length(im[0]),length(im[1]),length(im[2])); objectNormal=normal*si;\n vWN=normalize(im*(normal/max(si,1e-9)));\n#else\n objectNormal=normal*sc; vWN=normalize(q*(normal/max(sc,1e-9)));\n#endif\n }\n#endif\n')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vU=aU*uUV.z+uUV.xy; vL=aL; vMat=aMat.x; vRole=aMat.y; vIns=0.;\n{ vec4 w=vec4(position,1.);\n#ifdef USE_INSTANCING\n w=instanceMatrix*w; vIns=float(gl_InstanceID);\n#endif\n vWP=(modelMatrix*w).xyz; }\n#ifdef PIECE\n transformed=(pM*vec4(position,1.)).xyz; vWP=transformed; vRP=position;\n#endif\n');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD + SHADOW + FIRE + LAWN + '\n#ifdef PIECE\nvarying vec3 vRP, vRN;\n#endif\nuniform sampler2D uPics; uniform float uPicE; float gA=1.; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns; vec3 gB; float gR, gM, gOpen, gVis, gV0, gWet, gPd, gSn, gGr; uniform vec3 uSunD, uSunC; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflZ, uPoolZ, uWind; vec3 gE, gN, gL;\n')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD + SHADOW + FIRE + LAWN + '\nfloat gV0;\n' + ROOM + '\n#ifdef PIECE\nvarying vec3 vRP, vRN;\n#endif\nuniform sampler2D uPics; uniform float uPicE; float gA=1.; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns; vec3 gB; float gR, gM, gOpen, gVis, gWet, gPd, gSn, gGr; uniform vec3 uSunD, uSunC; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflZ, uPoolZ, uWind; vec3 gE, gN, gL;\n')
       .replace('#include <map_fragment>', SURF)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);')
@@ -107,6 +123,10 @@ export const HAZE = /* glsl */`{ float d=length(vViewPosition), T_=exp(-d*uHaze.
 
 const AO = /* glsl */`
 { // 空からの光は、焼いた「空の見える量」で弱める。灯りは夜だけ足す
+  vec3 gRm=vec3(0.);
+#ifndef GLASS
+  if(uRmN>0) roomLit(vWP,normalize(vWN)*(gl_FrontFacing?1.:-1.),uLMon,gVis,gL,gRm);      // 壊した棟の中。塗りの初めで呼ぶと、結果を最後まで持ち続けることになり、部屋が無くても全部の面が 1.8 倍遅くなる（2026-12-26 に実測）
+#endif
   float v=min(gVis/gV0,1.2), w_=clamp(gVis,0.,1.); reflectedLight.indirectDiffuse*=v;      // gV0: さえぎる物が無いときに、その向きの面が受ける割合（縦の壁は約半分）。環境の絵の側で向きは計算ずみなので、割り戻してから掛ける
   reflectedLight.indirectDiffuse+=vec3(.16,.15,.12)*uSunC*max(uSunD.z,0.)*(w_*(1.-w_)*1.4)*diffuseColor.rgb*RECIPROCAL_PI;      // 日なたの地面や壁からの照り返し（ひさしの下、通り抜けの中）
   reflectedLight.indirectSpecular*=mix(min(1.,v*1.2),1.,gPd*.5); if(gGr>.5){ reflectedLight.indirectSpecular*=.12; reflectedLight.directSpecular*=.12; }
@@ -127,7 +147,7 @@ const AO = /* glsl */`
     float w_=max(gWet,gM); if(w_>.05) reflectedLight.directSpecular+=fireSpec(vWP,R_,mix(roughnessFactor*.5,.03,gPd))*mix(.02+.98*pow(1.-c_,5.),.6,gM)*w_;
 #endif
   }
-  reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*mix(.6,.45,uNite):uLamp*mix(1.7,1.5,uNite))*diffuseColor.rgb; reflectedLight.indirectDiffuse+=uNite*(uLMon>.5?.0004:mix(.0016,.0005,smoothstep(.10,.55,gVis)))*vec3(.66,.82,1.)*(diffuseColor.rgb+(uLMon>.5?0.:.06)); }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
+  reflectedLight.indirectDiffuse+=gRm*diffuseColor.rgb; reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*mix(.6,.45,uNite):uLamp*mix(1.7,1.5,uNite))*diffuseColor.rgb; reflectedLight.indirectDiffuse+=uNite*(uLMon>.5?.0004:mix(.0016,.0005,smoothstep(.10,.55,gVis)))*vec3(.66,.82,1.)*(diffuseColor.rgb+(uLMon>.5?0.:.06)); }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
 `;
 
 const SURF = /* glsl */`

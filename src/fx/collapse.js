@@ -75,12 +75,12 @@ class Chips {
 function skin(o, tab, pile, hm, hb) {
   const m = uber({ ...o, uv: new T.Vector3(0, 0, 1), piece: true }), f = m.onBeforeCompile, k = m.customProgramCacheKey;
     m.onBeforeCompile = s => { f(s); s.uniforms.uPc = tab; s.uniforms.uPile = pile; s.uniforms.uPH = hm; s.uniforms.uPB = hb;
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', 'uniform vec4 uPile, uPB; uniform sampler2D uPH;\n#include <common>').replace('gVis=lm.a;',
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', 'uniform vec4 uPile, uPB; uniform sampler2D uPH;\n#include <common>').replace('gVis=uLMon>.5?',
     '{ float mv=smoothstep(.15,3.5,distance(vWP,vRP)); vec4 l0=vec4(0.,0.,0.,.13); if(uLMon>.5){ l0=texture2D(uLM,vL); l0.rgb*=l0.rgb; } vec2 hp=(vWP.xy+N0.xy*.8-uPB.xy)*uPB.zw; ' +
     'float dp=max(0.,max(texture2D(uPH,hp).r,uPile.x)-vWP.z-max(N0.z,0.)*.3), r0=uLMon>.5?min(1.,l0.a/(.5+.5*Np.z+.18*(.5-.5*Np.z))*1.12+.04):1., op=gV0*r0*(.12+.76*exp(-dp*.60)); ' +
     'lm=mix(l0,vec4(l0.rgb*(1.-mv),op),mv); ' +
     'float gr=texture2D(uGrime,vRP.xy*.17+vRP.z*.11).r*.6+texture2D(uGrime,vRP.xy*.71-vRP.z*.37).g*.4, du=clamp(mv*(.26+.62*smoothstep(.15,.9,N0.z))*(.45+1.1*gr),0.,.86); ' +
-    'gB=mix(gB,uPile.w>.5?vec3(.31,.225,.17):vec3(.325,.305,.265),du); gR=mix(gR,.97,du); gM*=1.-du; }\n gVis=lm.a;');
+    'gB=mix(gB,uPile.w>.5?vec3(.31,.225,.17):vec3(.325,.305,.265),du); gR=mix(gR,.97,du); gM*=1.-du; }\n gVis=uLMon>.5?');
     }; m.customProgramCacheKey = () => k() + 'fall'; return m;
 }
 
@@ -491,7 +491,7 @@ export class Collapse {
       if (!S.has(k)) { S.set(k, 1); const f = p.f || g.dir;
       ev(p.t0 + (g.mode === 'topple' ? 1.7 + p.sg([x, y]).dl : .35) + q() * .3,
       () => this.emit('loose', { list: [{ o: s.o, k: s.k }], p: [x - f[0] * 3, y - f[1] * 3, z - 2], power: g.mode === 'topple' ? .5 : .12 })); } break; } } }
-    this.rooms?.vacate?.([j.box[0] - .6, j.box[1] - .6, j.box[2] + .6, j.box[3] + .6]);
+    this.rooms?.ride?.(j, this); this.rooms?.vacate?.([j.box[0] - .6, j.box[1] - .6, j.box[2] + .6, j.box[3] + .6]);
     // もとの棟を消して、板に入れかえる
     j.ev.sort((a, b) => a[0] - b[0]); const C = this.map.col, hid = new Set(); j.hid = [];
       for (const s of C.src) if (s.k === undefined && s.o.name.startsWith(j.pre) && !/clear/.test(s.o.userData.c.how) && !hid.has(s.o)) { hid.add(s.o); } j.kl = 0; j.low = this.lower(j, hid);

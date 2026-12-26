@@ -3,7 +3,7 @@
 // 部屋の割り付け（幅 5.4 m・奥行き 6.5 m・机の並び・壁の色・ブラインドの高さ・灯りの有無）は、窓の中の部屋の計算（uber.js の GLASS）と同じ式で決める
 import * as T from '../../lib/three.module.min.js';
 import { U, uber, SHADOW } from '../uber.js';
-import { rng } from './cutwork.js';
+import { rng } from './cutwork.js'; import { Inside } from './inside.js';
 
 export const V3 = p => Array.isArray(p) ? p : [p.x, p.y, p.z], W5 = 5.4, D6 = 6.5, Z = [0, 0, 1];
 const fr = x => x - Math.floor(x), { min, max, abs, floor, round, hypot, PI, sin, cos } = Math, clamp = (x, a, b) => min(b, max(a, x));
@@ -137,7 +137,7 @@ class Kit {
   // 床の上の点 (x, y, z) に、向き a で置く。M を渡せば、その行列（形の中心の置き方）のまま
   put(k, x, y, z, a = 0, tag = null, M = null) { const t = this.type(k); if (t.L.length >= t.cap) this.grow(t, t.cap * 2);
     const i = t.L.length, m = M || mx(x, y, z, 0, 0, a).multiply(new T.Matrix4().makeTranslation(t.c.x, t.c.y, t.c.z)), it = { t, i, m, live: true, tag }; t.L.push(it); t.o.count = i + 1; this.set(it); return it; }
-  set(it) { it.t.o.instanceMatrix.array.set(it.m.elements, it.i * 16); this.dirty.add(it.t); }
+  set(it) { if (it.own) { it.own.set(it); return; } it.t.o.instanceMatrix.array.set(it.m.elements, it.i * 16); this.dirty.add(it.t); }
   hide(it) { it.live = false; it.m.makeScale(0, 0, 0); this.set(it); }
   flush() { for (const t of this.dirty) t.o.instanceMatrix.needsUpdate = true; this.dirty.clear(); }
   clear() { for (const t of this.T.values()) { t.L.length = 0; t.o.count = 0; } }
@@ -189,7 +189,7 @@ const USE = {
 export class Rooms {
   constructor(map, cut, phys = null) {
     this.map = map; this.cut = cut; this.phys = phys; cut.rooms = this; this.kit = new Kit(map, cut); this.fly = null; this.H = []; this.done = new Map(); this.lamps = []; this.swing = [];
-      this.zone = []; this.f = {}; this.t = 0; this.bldg = {};
+      this.zone = []; this.soft = []; /* 光だけに使う範囲（計算の部屋も足す所） */ this.f = {}; this.t = 0; this.bldg = {};
       this.ready = fetch(new URL('../../data/fx/bldg.json', import.meta.url)).then(r => r.json()).then(j => { this.bldg = j; }).catch(e => console.warn('棟の階の高さの表が読めない: ' + e.message));
     const tb = new T.BoxGeometry(1.19, .026, .02), g = new T.BufferGeometry(), tp = tb.attributes.position.array, tn = tp.length / 3, tq = new Float32Array(tn * 6), ti = [];
       for (let k = 0; k < 2; k++) { for (let i = 0; i < tn; i++) tq.set([tp[i * 3], tp[i * 3 + 1] + (k ? .06 : -.06), tp[i * 3 + 2]], (k * tn + i) * 3);
@@ -198,6 +198,8 @@ export class Rooms {
       o.visible = false; map.root.add(o); this.warm = {};
   }
   on(k, f) { (this.f[k] ||= []).push(f); } emit(k, e) { for (const f of this.f[k] || []) f(e); }
+  // 本物の室内（inside.js）を読む。演出を初めて選んだときに呼ぶ（show.js）。無くても、計算の部屋だけで動く
+  async load() { try { this.inside = await Inside.load(this.map, this.cut); } catch (e) { console.warn('本物の室内を読めない: ' + e.message); } return this; }
   // 明るさと色が近い材質を、表から探す
   tint(r, g, b, ro = .7) { const k = [r, g, b].map(v => v.toFixed(2)).join(); if (this.warm[k]) return this.warm[k]; const A = this.map.J.table; let best = 0, bd = 9;
     for (let i = 0; i < A.length / 16; i++) { const o = i * 16; if (A[o + 4] > .1 || A[o + 8] > 0 || A[o + 5] > 1.5 || A[o + 15] >= 1) continue;
@@ -241,6 +243,10 @@ export class Rooms {
       if (!flat) { if (!pr || n[2] < 0) return null; const a = (pr.a || 0) * PI / 180, k = (pr.h?.[0] || 1) < (pr.h?.[1] || 1); nh = k ? [cos(a), sin(a)] : [-sin(a), cos(a)]; }
     const b = [-nh[0], -nh[1], 0], t = [-nh[1], nh[0], 0], w = p[0] * nh[0] + p[1] * nh[1] + (flat ? 0 : 4),
       F = { t, b, w, n: nh, X: (u, v) => [t[0] * u + b[0] * (v - w), t[1] * u + b[1] * (v - w)] }, up = p[0] * t[0] + p[1] * t[1];
+    // 本物の室内がある所では、それを置く。区画が mix（家具の足りない食堂・図書館）なら、計算の部屋も続けて作り、空いている所だけを補う
+    let mix = null; if (this.inside) { const I = this.inside, S = new Set(), Lz = flat ? [p[2], p[2] - r * .7, p[2] + r * .7] : [p[2] - .8, p[2] - 2, p[2] - 3.5];
+      for (const d of flat ? [.7, 1.3, 2.2, 3.4] : [0]) for (const z of Lz) { const q = I.find(p[0] - nh[0] * d, p[1] - nh[1] * d, z); if (q) S.add(q); }
+      if (S.size) { let made = 0, real = false; for (const q of S) { made += this.real(q, F, up, p, r, flat); if (q.mix) mix = q; else real = true; } if (real) { this.light(); return { made, levels: [...S].map(q => q.z[0]), ms: performance.now() - t0, real: true }; } } } this.mix = mix;
     // 壁の厚み: 中が 1 m より広く空く所まで進む
     const D3 = [b, t, [-t[0], -t[1], 0]], thru = (v, z) => { let q = v; for (let k = 0; k < 6; k++) { const x = F.X(up, q), h = this.far([x[0], x[1], z], b, 1.1); if (!h.hit) break; q += h.t + .012; }
       return q; }, vq = flat ? thru(.012, p[2]) + .438 : 4, Q = F.X(up, vq); if (flat && !this.shut(Q, p[2] + .1, D3)) return null;
@@ -266,6 +272,17 @@ export class Rooms {
       out.made += this.level(g, G, s, q ? Q[0] * G.t[0] + Q[1] * G.t[1] : up, q ? clamp(Q[0] * G.b[0] + Q[1] * G.b[1] + G.w, .3, (use.d || 9) - 1) : v, r, use, pr, flat || !!q, w); }
     if (g.size) { const h = this.cut.add({ pos: g.pos, nor: g.nor, uv: g.uv, mat: g.mat, idx: g.idx }, { tag: 'room' }); this.H.push(h); } this.kit.flush(); this.light(); out.ms = performance.now() - t0; return out;
   }
+
+  // 本物の室内の 1 区画を置き、家具を爆風の相手（cell）にする。穴ごとに、光の入る範囲も足す
+  real(z, F, up, p, r, flat = true) {
+    const nw = !z.on, on = this.inside.open(z), key = 'inside:' + z.id, C = F.X(up, 0), dx = z.c[0] - C[0], dy = z.c[1] - C[1], cu = dx * F.t[0] + dy * F.t[1], cv = dx * F.b[0] + dy * F.b[1],
+      e = d => z.R || abs(z.h[0] * (z.cs[0] * d[0] + z.cs[1] * d[1])) + abs(z.h[1] * (-z.cs[1] * d[0] + z.cs[0] * d[1])), hu = e(F.t), hv = e(F.b), z0 = z.z[0], ch = z.ch, s = { k: 0, z0, z1: z.z[1] };
+    let c = this.done.get(key); if (!c) { c = { k: 0, a: up - 5, e: up + 5, m: up, rn: [0, .55, 0], z0, zc: z0 + ch + .3, zu: z.z[1], F, s, key, items: on.items, lamps: [], lit: true, back: () => 99, lite: false, paper: 16, real: z }; for (const it of on.items) it.cell = c; this.done.set(key, c); }
+    else if (hypot(c.F.X(c.m, 0)[0] - C[0], c.F.X(c.m, 0)[1] - C[1]) > 7) Object.assign(c, { F, a: up - 5, e: up + 5, m: up, paper: 12 });
+    const V0 = flat ? 0 : cv - hv - .3, C1 = F.X(up, V0); /* 屋根の穴: 区画の端から端までを照らす */ const ZL = z.mix ? this.soft : this.zone; if (!ZL.some(q => q.real === z && q.F.n[0] * F.n[0] + q.F.n[1] * F.n[1] > .7 && hypot(q.c[0] - C1[0], q.c[1] - C1[1]) < 9)) ZL.push({ F, z0: z.z[0], z1: z.z[1], a: up + cu - hu - .3, b: up + cu + hu + .3, f: V0, d: cv + hv + .2 - V0, w: flat ? .42 : .30, top: !flat, c: [C1[0], C1[1], clamp(p[2], z0 + .8, z.z[1] - .8)], R: 0, s, ch, open: true, real: z, y: 1 });
+    return nw ? 1 : 0; }
+  // 棟が崩れ始めるとき: 本物の家具と内装を、床の板にのせる（collapse.js が呼ぶ）
+  ride(j, fall) { if (!this.inside) return; const name = j.pre.slice(0, -1); for (const [k, c] of this.done) if (c.real?.b === name) { for (const it of c.items) if (it.body) { this.phys?.free(it.body); it.body = null; } this.done.delete(k); } this.inside.ride(name, j, fall); this.zone = this.zone.filter(z => z.real?.b !== name); this.soft = this.soft.filter(z => z.real.b !== name); }
 
   // 1 階ぶん: 光線で空きの形を測り、足りない床・天井・壁を足して、部屋ごとに家具を置く
   level(g, F, s, up, vq, r, use, pr, flat, w = F.w) {
@@ -361,8 +378,11 @@ export class Rooms {
     for (let i = 0; i < n; i++) { const w = q() < .6 ? .21 : .297, h = w === .21 ? .297 : .42, u = u0 + q() * max(0, u1 - u0 - w), z = z0 + q() * max(0, z1 - z0 - h);
     g.box(F, u, v - .003 - i * .0006, z, u + w, v - i * .0006, z + h, M(['fi_paper', 'of_paper', 'fi_sheet', 'fi_white', 'fi_paper'][q() * 5 | 0]), 'K');
     if (q() < .6) g.box(F, u + .02, v - .0042 - i * .0006, z + h * .55, u + w - .02, v - .003 - i * .0006, z + h - .03, M(['of_blue', 'fi_orange', 'fi_navyp', 'fi_grayl'][q() * 4 | 0]), 'K'); } }
-  put(c, k, u, v, z, a = 0, tag) { if (v > c.back(u) - .1) return null; /* 奥の壁より向こう */ const x = c.F.X(u, v), y = Math.atan2(c.F.t[1], c.F.t[0]); const it = this.kit.put(k, x[0], x[1], z, y + a, tag);
+  put(c, k, u, v, z, a = 0, tag) { if (v > c.back(u) - .1) return null; /* 奥の壁より向こう */ const x = c.F.X(u, v); if (this.mix && z < c.z0 + 1.5 && this.taken(x[0], x[1], c.z0, k === 'stand' || k === 'table' ? 1 : .5)) return null; /* 本物の家具や壁がある所 */ const y = Math.atan2(c.F.t[1], c.F.t[0]); const it = this.kit.put(k, x[0], x[1], z, y + a, tag);
     it.cell = c; c.items.push(it); return it; }
+  // 本物の家具が置いてある所か（まわり m メートル）
+  taken(x, y, z0, m) { const on = this.mix.on; if (!on) return false; for (const i of on.items) if (i.live && i.c[2] - i.t.h[2] < z0 + 1.6 && i.c[2] + i.t.h[2] > z0 && hypot(max(0, abs(i.c[0] - x) - i.t.h[0]), max(0, abs(i.c[1] - y) - i.t.h[1])) < m) return true;
+    const f = this.map.col.floor(x, y, z0 + 1.9, 1.7); return !!f; }
   // 灯具 1 つ（天井付け）。点いている部屋では光る板を重ねる
   lamp(c, u, v, z, a = 0) { const it = this.put(c, 'lamp', u, v, z - .045, a, 'lamp'); if (!it) return null;
     const l = { it, c, on: c.lit, k: c.lit ? 1 : 0, t: 0, dead: false, p: [...c.F.X(u, v), z], id: this.lamps.length, bad: 0 }; if (l.id < 256) { this.lamps.push(l); it.lamp = l; c.lamps.push(l); } return l; }
@@ -436,17 +456,17 @@ export class Rooms {
 
   // ── 光: 部屋に入る空の光と、点いている灯りを、面の材質（uber.js の uRm…）へ渡す
   light() {
-    if (!U.uRmN) return; const Zs = this.zone, eye = U.uEye.value, n = min(8, Zs.length),
+    if (!U.uRmN) return; const Zs = this.soft.length ? [...this.zone, ...this.soft] : this.zone, eye = U.uEye.value, n = min(8, Zs.length),
       L = Zs.length > 8 ? [...Zs].sort((p, q) => hypot(p.c[0] - eye.x, p.c[1] - eye.y, p.c[2] - eye.z) - hypot(q.c[0] - eye.x, q.c[1] - eye.y, q.c[2] - eye.z)).slice(0, 8) : Zs; U.uRmN.value = n;
     for (let i = 0; i < n; i++) { const z = L[i], u0 = z.c[0] * z.F.t[0] + z.c[1] * z.F.t[1]; U.uRmC.value[i].set(z.c[0], z.c[1], z.c[2], z.R); U.uRmA.value[i].set(z.F.b[0], z.F.b[1], z.z0, z.z1);
       U.uRmB.value[i].set(z.a - u0, z.b - u0, z.d, z.w); let k = 0, m = 0;
       for (const c of this.done.values()) if (c.s.z0 === z.s.z0 && c.F === z.F && c.m > z.a && c.m < z.b) for (const l of c.lamps) { k += l.k * (.55 + .9 * c.rn[1]); m++; }
-      const y = m ? k / m : 0, d = U.uLamp.value > .5 ? .013 : .05; /* 部屋ごとの明るさの違い（.55〜1.45）は、窓の中の部屋の計算と同じ */ U.uRmL.value[i].set(d * y, d * .95 * y, d * .86 * y, z.open ? -z.ch : z.ch); }
+      const y = z.real ? z.y * (U.uLamp.value > .5 ? 1.1 : 2.6) : m ? k / m : 0, d = U.uLamp.value > .5 ? .013 : .05; /* 部屋ごとの明るさの違い（.55〜1.45）は、窓の中の部屋の計算と同じ */ U.uRmL.value[i].set(d * y, d * .95 * y, d * .86 * y, z.open ? -z.ch : z.ch); }
   }
   // 爆発: 家具を飛ばし、紙を舞わせ、灯りを壊す。p = 壁の点、n = 外向き。out = 外へ吹き出す割合
   blast({ p, n = [0, 0, 1], r = 4, power = 1, seed = 1, out = .45 }) {
     p = V3(p); n = V3(n); const q = rng(seed * 131 + 7), ph = this.phys, B = [], R = r * 1.9 + 1.2, c = [p[0] - n[0] * .4, p[1] - n[1] * .4, p[2] - n[2] * .4]; this.fly ||= new Fly(this.map);
-      for (const z of this.zone) { const d = hypot(z.c[0] - p[0], z.c[1] - p[1]); if (d < 9 && p[2] > z.z0 - r && p[2] < z.z1 + r) { z.R = max(z.R, r * .9); z.c = [p[0], p[1], clamp(p[2], z.z0 + .8, z.z1 - .8)]; } }
+      for (const z of [...this.zone, ...this.soft]) { const d = hypot(z.c[0] - p[0], z.c[1] - p[1]); if (z.real && d < 14) z.bad = max(z.bad || 0, min(.75, r * .16)); if (d < 9 && !z.top && p[2] > z.z0 - r && p[2] < z.z1 + r) { z.R = max(z.R, r * .9); z.c = [p[0], p[1], clamp(p[2], z.z0 + .8, z.z1 - .8)]; } }
     for (const cell of this.done.values()) {
       for (const it of cell.items) { if (!it.live || it.body) continue; const x = it.m.elements, d = hypot(x[12] - c[0], x[13] - c[1], x[14] - c[2]); if (d < R) B.push([d, it]); } }
     B.sort((a, b) => a[0] - b[0]); let nb = 0, np = 0;
@@ -468,7 +488,7 @@ export class Rooms {
     }
     // 床が抜けた所の家具は落ち、台（机・棚）が飛んだら、上の小物もいっしょに飛ぶ（宙に残さない）
     if (ph) for (const cell of this.done.values()) if (hypot(cell.F.X(cell.m, 2)[0] - p[0], cell.F.X(cell.m, 2)[1] - p[1]) < R + 7) for (const it of cell.items) {
-      const e = it.m.elements, z = e[14] - it.t.h[2]; if (!it.live || it.body || it.lamp || abs(z - cell.z0) > .06 || hypot(e[12] - p[0], e[13] - p[1]) > R + 2) continue;
+      const e = it.m.elements, z = e[14] - it.t.h[2]; if (!it.live || it.body || it.lamp || (it.own ? it.z0 === undefined || abs(z - it.z0) > .06 : abs(z - cell.z0) > .06) || hypot(e[12] - p[0], e[13] - p[1]) > R + 2) continue;
       if (!this.map.col.floor(e[12], e[13], z + .3, .7)) toss(it, [n[0] * q(), n[1] * q(), 0], [q() - .5, q() - .5, 0]); }
     for (const [s, v] of gone) { const a = s.m.elements; for (const it of s.cell.items) { if (!it.live || it.body || !ONTOP.test(it.t.k)) continue; const e = it.m.elements, x = e[12] - a[12],
       y = e[13] - a[13]; if (abs(x * a[0] + y * a[1]) > s.t.h[0] + .12 || abs(x * a[4] + y * a[5]) > s.t.h[1] + .2 || e[14] < a[14] - s.t.h[2]) continue;
@@ -498,22 +518,23 @@ export class Rooms {
       s.it.m.copy(M).multiply(new T.Matrix4().makeTranslation(s.c.x, s.c.y, s.c.z)); } else { s.w += (k * k * (s.to - s.a) - 1.6 * s.w) * dt; s.a += s.w * dt; const h = s.h;
       s.it.m.copy(mx(s.o.x, s.o.y, s.o.z, 0, 0, s.z).multiply(mx(0, 0, 0, 0, s.a, 0)).multiply(new T.Matrix4().makeTranslation(h, 0, -.05))); } this.kit.set(s.it); ch = true;
       if (s.t > 9 && abs(s.w) < .02) s.done = true; }
+    if (this.inside) { this.inside.step(dt); if ((this.tk = (this.tk || 0) + 1) % 15 === 0) { const z = this.inside.near(U.uEye.value); if (z) this.inside.prep(z); } } for (const z of [...this.zone, ...this.soft]) if (z.bad && z.t !== 9) { z.t = min(9, (z.t || 0) + dt); const e = 1 - z.bad; z.y = z.t > 2.4 ? (z.t = 9, e) : fr(sin(floor(z.t * 13) * 12.9 + z.a) * 4375.5) > .45 ? 1 : e * .3; } // 灯りがちらついて、一部が消える
     const G = this.glow; let n = 0; for (const l of this.lamps) {
       let k = l.on ? 1 : 0; if (l.bad) { l.t += dt; const x = l.t * 13 + l.seed;
       k = l.t > l.life ? (l.bad === 2 ? 0 : l.on ? 1 : 0) : (fr(sin(floor(x) * 12.9 + l.seed) * 4375.5) > .52 ? 1 : .04) * (l.on || U.uLamp.value > .5 ? 1 : .8);
       if (l.bad === 2 && l.t < l.life && k > .5 && l.k < .5 && fr(x * 7.3) < .55) { const e = l.it.m.elements; this.emit('spark', { p: [e[12], e[13], e[14]], n: [0, 0, -1], k: .6 }); } } l.k = k;
       if (k > .02 && l.it.live) { G.instanceMatrix.array.set(new T.Matrix4().copy(l.it.m).multiply(new T.Matrix4().makeTranslation(0, 0, -.036)).elements, n * 16);
       G.setColorAt(n, new T.Color(k * day, k * day * .96, k * day * .88)); n++; } } G.count = n; G.visible = n > 0; if (n) { G.instanceMatrix.needsUpdate = true; G.instanceColor.needsUpdate = true; }
-      if (this.zone.length) this.light(); if (ch) this.kit.flush();
+      if (this.zone.length || this.soft.length) this.light(); if (ch) this.kit.flush();
   }
   // 棟まるごとの床（崩壊の前に呼ぶ）。いまは階ごとの床の表だけを返し、塊は collapse.js が作る
   // 棟が崩れる前に、その範囲の部屋を片づける（床や壁は、崩壊の板に入れかわる）
   vacate([x0, y0, x1, y1]) { (this.gone ||= []).push([x0, y0, x1, y1]); const in_ = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
     this.H = this.H.filter(h => { const P = h.st?.P; if (!P || !in_(P[0], P[1])) return true; this.cut.remove(h); return false; });
     for (const [k, c] of this.done) { const p = c.F.X(c.m, 1); if (!in_(p[0], p[1])) continue; for (const it of c.items) { if (it.body) { this.phys?.free(it.body); it.body = null; } this.kit.hide(it);
-    if (it.lamp) { it.lamp.on = false; it.lamp.bad = 0; } } this.done.delete(k); } this.swing = this.swing.filter(s => { if (!in_(s.o.x, s.o.y)) return true; this.kit.hide(s.it); return false; });
+    if (it.lamp) { it.lamp.on = false; it.lamp.bad = 0; } } this.done.delete(k); if (c.real) this.inside.close(c.real); } this.swing = this.swing.filter(s => { if (!in_(s.o.x, s.o.y)) return true; this.kit.hide(s.it); return false; });
     this.zone = this.zone.filter(z => !in_(z.c[0], z.c[1])); this.kit.flush(); this.light(); }
   building(name) { const [k, i] = name.split('#'), L = this.bldg[k] || []; return (i === undefined ? L.filter(p => !p.only && !p.each) : L.slice(+i, +i + 1)).map(p => ({ ...p })); }
   reset() { for (const h of this.H) this.cut.remove(h); this.H = []; for (const c of this.done.values()) for (const it of c.items) if (it.body) this.phys?.free(it.body); this.kit.clear();
-    this.done.clear(); this.lamps = []; this.swing = []; this.zone = []; this.gone = null; this.glow.count = 0; this.glow.visible = false; this.fly?.reset(); if (U.uRmN) U.uRmN.value = 0; }
+    this.done.clear(); this.lamps = []; this.swing = []; this.zone = []; this.soft = []; this.gone = null; this.inside?.reset(); this.mix = null; this.glow.count = 0; this.glow.visible = false; this.fly?.reset(); if (U.uRmN) U.uRmN.value = 0; }
 }
