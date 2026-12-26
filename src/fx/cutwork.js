@@ -215,14 +215,15 @@ function fill(X, Y, loops, out) {
 //        box, c, nrm, r, depth, size, seed, mode: 'breach'（c のまわり r を抜く） | 'all'（全部を塊にする）, fx:[種類ごとの割れ口の材質], fxb:[裏の面の材質], bar: 鉄筋の材質, zg: この高さより下は割らない, heave: 地面のめくれ, S（種を渡すとき）, cells（区切りを渡すとき）, merge（1 = 触れ合う部品を区切りごとに 1 つにまとめる）, shut（閉じた形だとわかっているときの厚み） }
 let J, rnd, n, n0, P, N, UV, LM, mt, ro, kd, own, T, nt, src, vk, cq, QL, nq, S, sel, take, m, C, hE, hC, lmQ = 0, nf, ft, fi, fo, fk, fv, fe, tf, ah, an, AI, AC, AQ, AV, wf, pid, np, iv;
 const sg = new Float64Array(64);
+// 点が、抜けた塊の側にあるか（Worker からは関数を渡せないので、種の表を渡し、受けた側で作る）
+export const taken = ({ s, k }) => (x, y, z) => { let b = 1e30, i = 0; for (let e = 0; e < s.length; e += 3) { const d = (s[e] - x) ** 2 + (s[e + 1] - y) ** 2 + (s[e + 2] - z) ** 2; if (d < b) { b = d; i = e / 3; } } return k[i] === 1; };
 export function fracture(job) {
   J = job; rnd = rng(J.seed); const t0 = performance.now(), tm = [], tick = k => tm.push(k + ' ' + (performance.now() - t0).toFixed(1)); ({ n, P, N, UV, LM, mt, ro, kd, own } = J); n0 = n;
     hE = J.hE || min(.19, .10 + (J.r || 2) * .028); hC = J.hC || hE * 1.36;
   const R = { pieces: [], V: null, st: [], hit: new Uint8Array(n0), edge: [], inner: [], bars: [], area: 0, gone: 0, was: 0, rest: 0, tm }; if (!n) return R; const Q = thick(); tick('厚み'); sow(Q);
     if (m < 2) return R;
   C = J.cells ? convex(J.cells) : cells(S, J.box, sel); tick('塊 ' + m); carve(R); tick('切り分け ' + nf); inside(); tick('内外'); group(); const O = caps(); tick('割れ口 ' + O.n); if (J.check) check(O, R); emit(O, R);
-    { const s = S, k = Uint8Array.from(sel); R.taken = (x, y, z) => { let b = 1e30, i = 0; for (let e = 0; e < s.length; e += 3) { const d = (s[e] - x) ** 2 + (s[e + 1] - y) ** 2 + (s[e + 2] - z) ** 2;
-    if (d < b) { b = d; i = e / 3; } } return k[i] === 1; }; } tick('書き出し'); J = P = N = UV = LM = C = QL = null; return R;
+    if (J.mode === 'breach') { R.near = { s: S, k: Uint8Array.from(sel) }; R.taken = taken(R.near); } tick('書き出し'); J = P = N = UV = LM = C = QL = null; return R;
 }
 
 // 1. 三角形の向き・範囲の中の部分・厚み。裏の無い面には、内側へずらした裏と、縁の側面を足して、閉じた立体にする

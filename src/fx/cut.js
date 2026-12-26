@@ -3,7 +3,7 @@
 // 計算の芯は cutwork.js。ここは、地図の形から三角形を集めて渡すことと、できた形を絵と当たり判定に入れることを受け持つ
 import * as T from '../../lib/three.module.min.js';
 import { U, uber, pieceDepth } from '../uber.js';
-import { fracture, rng, noise, KINDS, DENS } from './cutwork.js';
+import { fracture, taken, rng, noise, KINDS, DENS } from './cutwork.js';
 
 const V3 = p => Array.isArray(p) ? p : [p.x, p.y, p.z], now = () => performance.now();
 export const ROWS = 1536;      // U.uPc の行の数 = 同時に置いておける塊の数（落ち着いた塊も含む）
@@ -79,7 +79,7 @@ export class Cut {
     const R = this.R = new Float32Array(ROWS * 16); for (let i = 0; i < ROWS; i++) R[i * 16] = R[i * 16 + 5] = R[i * 16 + 10] = R[i * 16 + 15] = 1; this.pc = new T.DataTexture(R, 4, ROWS, T.RGBAFormat, T.FloatType);
       this.pc.needsUpdate = true; U.uPc.value = this.pc;
     this.gr = J.roles.indexOf('ground'); this.pieces = []; this.free = []; this.top = 0; this.st = new Map(); this.idx = new Map(); this.blk = []; this.extra = new Set(); this.hid = new Map(); this.onChange = [];
-      this.vw = new Map(); this.bars = []; this.ps = new Map(); this.job = 0; this.gen = 0; this.up = []; this.store(null);
+      this.vw = new Map(); this.bars = []; this.ps = new Map(); this.job = 0; this.gen = 0; this.up = []; this.bq = []; this.bw = new Map(); this.store(null);
     this.warm(); const lm = [...new Set(Object.values(map.mesh).flat().map(o => o.material?.userData?.o?.lm).filter(Boolean))]; if (lm.length === 1) this.store(lm[0]);
   }
   // 初めの 1 回が遅くならないように、あちこちの壁と地面を、手のあいたときに、計算だけ割っておく（絵も当たり判定も変えない）
@@ -90,7 +90,7 @@ export class Cut {
         z = x1 * y2 - y1 * x2, l = Math.hypot(x, y, z); if (l < 2) continue;
       const c = [0, 1, 2].map(e => (F[o + e] + F[o + 3 + e] + F[o + 6 + e]) / 3), r = 1.8 + q(), R = r * 1.3 + .6, box = [c[0] - R, c[1] - R, c[2] - R, c[0] + R, c[1] + R, c[2] + R], j = this.pack(this.grab(box).L);
         if (j.n < 12 || j.n > 2500) continue;
-      fracture(Object.assign(j, { box, c, nrm: [x / l, y / l, z / l], r, depth: 1.2, size: r * .16, seed: k, Rg: R, mode: 'breach', zg: -1e9 })); break;
+      Object.assign(j, { box, c, nrm: [x / l, y / l, z / l], r, depth: 1.2, size: r * .16, seed: k, Rg: R, mode: 'breach', zg: -1e9 }); const { os, ...w } = j; if (typeof document !== 'undefined') this.helper()?.postMessage({ id: 0, job: w }); if (k < 10) fracture(j); break;
     } if (k < 24 && !(this.hot > 3) && typeof document !== 'undefined') (globalThis.requestIdleCallback || setTimeout)(() => this.warm(k + 1), { timeout: 400 });
   }
   mat(name) { return this.mi.get(name) ?? this.mi.get('fx_conc'); }
@@ -158,15 +158,34 @@ export class Cut {
   get left() { return ROWS - this.top + this.free.length; }
 
   // ── 球に近い範囲を抜く。壁では、外の地面より下（基礎）は割らない。地面では、土のすり鉢を掘り、まわりの舗装をめくり上げる（out.heaved）
-  breach({ c, n = [0, 0, 1], r = 2, depth = 1.2, size = 0, seed = 1, only = null }) {      // only(面の持ち主) = その面だけを割る
+  breach(o) { const q = this.gather(o); return this.finish(q, fracture(q.j)); }
+  // 同じことを、割る計算だけ Worker に任せて行う。終わったら done(結果) を呼ぶ。頼んだ順に 1 つずつ（前の穴が入ってから、次を集める）。show.update が毎コマ turn() を呼ぶ
+  later(o, done) { this.bq.push({ o, done, gen: this.gen }); }
+  turn() {
+    const k = this.bq[0]; if (!k) return false; if (k.gen !== this.gen) { this.bq.shift(); return false; }
+    if (!k.q) {      // 集める（1 コマめ）
+      const w = this.helper(); if (!w) { this.bq.shift(); k.done(this.breach(k.o)); return true; }
+      k.q = this.gather(k.o); k.n = 0; k.t = now(); const { os, check, ...j } = k.q.j; k.id = ++this.job; this.bw.set(k.id, R => { k.R = R || 0; }); w.postMessage({ id: k.id, job: j }); return true; }
+    if (k.R === undefined) { k.n++; if (k.n < 5 || (k.n < 24 && now() - k.t > k.n * 8)) return false; this.bw.delete(k.id); k.R = 0; }      // コマだけが先に進む撮影の道具や、Worker が止まったときは、その場で割る
+    this.bq.shift(); const F = this.map.col.F, L = k.q.L, same = L.every(([i]) => F[i * 9] < 9e6); if (!same) k.q = this.gather(k.o);      // 待つ間に、同じ所の形が変わっていたら、集め直す
+    k.done(this.finish(k.q, same && k.R || fracture(k.q.j))); return true;
+  }
+  // breach のための Worker（棟を割る長い計算と別にして、待たされないようにする）
+  helper() {
+    if (this.wb !== undefined) return this.wb; this.wb = null; if (typeof Worker === 'undefined' || !Worker.prototype.terminate) return null; const all = () => { for (const f of this.bw.values()) f(null); this.bw.clear(); };
+    try { const w = new Worker(new URL('./cutwork.js', import.meta.url), { type: 'module', name: 'cutwork' }); w.onmessage = e => { const f = this.bw.get(e.data.id); this.bw.delete(e.data.id); f?.(e.data.R || null); };
+      w.onerror = e => { console.warn('割る計算の Worker: ' + e.message); this.wb = null; all(); }; this.wb = w; } catch { this.wb = null; } return this.wb;
+  }
+  gather({ c, n = [0, 0, 1], r = 2, depth = 1.2, size = 0, seed = 1, only = null }) {      // only(面の持ち主) = その面だけを割る
     const t0 = now(), C = this.map.col; this.hot = (this.hot || 0) + 1; c = V3(c); n = V3(n); size ||= Math.max(.15, Math.min(.75, r * .16));
       const gs = n[2] > .6 && this.base(c[0], c[1], c[2] + .4, 1.6)?.s, dig = !!gs && (gs.tag === 'fx_crater' || /^site_/.test(gs.tag));
     const Rg = r * (dig ? 1.55 : 1.3) + size * 1.8, box = [c[0] - Rg, c[1] - Rg, c[2] - Rg, c[0] + Rg, c[1] + Rg, c[2] + Rg], g = this.grab(box, only),
       out = { pieces: [], edge: [], cracks: [], glass: g.glass, furn: g.furn.map(s => this.furn(s)), heaved: [], area: 0, ms: 0 };
     for (const p of g.loose) if (Math.hypot(...V3(p.at || p.c).map((v, k) => v - c[k])) < r + p.r) { this.lift(p); out.pieces.push(p);
       } const j = this.pack(g.L), t1 = now(), f = Math.abs(n[2]) < .6 && this.base(c[0] + n[0] * .7, c[1] + n[1] * .7, c[2] + .5, r + 6), bowl = dig && this.bowl(c, r, Math.min(depth, r * .6), seed, Rg / r);
-    Object.assign(j, { box, c, nrm: n, r, depth, size, seed, Rg: Rg * 1.02, mode: 'breach', zg: f ? f.z + .06 : -1e9, heave: dig, check: this.check, hl: this.glow(c, n) }); const R = fracture(j), t2 = now();
-      this.apply(j, R, g.L, out); if (bowl) bowl(); if (R.taken) this.strip(box, R.taken);
+    Object.assign(j, { box, c, nrm: n, r, depth, size, seed, Rg: Rg * 1.02, mode: 'breach', zg: f ? f.z + .06 : -1e9, heave: dig, check: this.check, hl: this.glow(c, n) }); return { j, L: g.L, out, box, bowl, c, r, t0, t1 }; }
+  finish({ j, L, out, box, bowl, c, r, t0, t1 }, R) {
+    const t2 = now(); this.apply(j, R, L, out); if (bowl) bowl(); if (R.taken ||= R.near && taken(R.near)) this.strip(box, R.taken);
     for (const k of this.bars) k.n = 0; this.changed([box[0], box[1], box[3], box[4], box[2], box[5]]); out.ms = now() - t0; out.tm = ['集める ' + (t1 - t0).toFixed(1), ...R.tm, '入れる ' + (now() - t2).toFixed(1)];
       out.R = { was: R.was, rest: R.rest, gone: R.gone, out: R.out }; this.last = { c, r: r * 1.2, cracks: out.cracks, t: 0 }; return out;
   }
@@ -340,7 +359,7 @@ export class Cut {
 
   // ── もとに戻す
   reset() {
-    this.gen++; this.up = []; this.ub = null; const C = this.map.col; for (const h of [...this.extra]) this.remove(h); for (const k of [...this.blk]) this.pull(k); for (const i of [...C.dead.keys()]) C.revive(i);
+    this.gen++; this.bq = []; this.bw.clear(); this.up = []; this.ub = null; const C = this.map.col; for (const h of [...this.extra]) this.remove(h); for (const k of [...this.blk]) this.pull(k); for (const i of [...C.dead.keys()]) C.revive(i);
       C.reset(); for (const [o, a] of this.idx) { o.geometry.index.array.set(a); o.geometry.index.needsUpdate = true; } this.idx.clear();
     for (const [o, h] of this.hid) { for (const [k, e] of h) o.setMatrixAt(k, e); o.instanceMatrix.needsUpdate = true; } this.hid.clear(); for (const s of this.st.values()) s.clear();
       for (const s of this.ps.values()) s.clear(); this.pieces = []; this.free = []; this.top = 0; this.bars = []; this.last = null; this.sun.needsUpdate = true; this.changed(null);

@@ -48,6 +48,8 @@ float sunS(vec3 p){ return sunVis(p)*smokeSh(p); }
 export const FIRE = /* glsl */`
 uniform highp int uFlN, uBnN; uniform highp vec4 uFlP[6], uFlC[6], uBnP[24]; uniform highp float uBnK[24];
 vec3 fireLit(vec3 p, vec3 n, float w){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float r2=dot(d,d), b=uFlC[i].w, a=clamp(1.-r2/(uFlP[i].w*uFlP[i].w),0.,1.); s+=uFlC[i].rgb*max(0.,(dot(n,d)*inversesqrt(r2+1e-4)+w)/(1.+w))*a*a/(r2+b*b*.5+.3); } return s; }
+// 薄い葉のための、表と裏をいちどに数える形: fireLit(p,n,a)*A + fireLit(p,-n,b)*B と同じ
+vec3 fireLeaf(vec3 p, vec3 n, float a, float b, vec3 A, vec3 B){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float r2=dot(d,d), c=uFlC[i].w, k=clamp(1.-r2/(uFlP[i].w*uFlP[i].w),0.,1.), q=dot(n,d)*inversesqrt(r2+1e-4); s+=uFlC[i].rgb*(A*max(0.,(q+a)/(1.+a))+B*max(0.,(b-q)/(1.+b)))*(k*k/(r2+c*c*.5+.3)); } return s; }
 // 窓やぬれた面に映る火の玉。r = 映り込みの向き、ro = 面の粗さ
 vec3 fireSpec(vec3 p, vec3 r, float ro){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float l=length(d)+1e-3, b=min(uFlC[i].w/l,1.2), w=b+ro*1.4, a=acos(clamp(dot(r,d/l),-1.,1.)), f=clamp(1.-l/(uFlP[i].w*2.),0.,1.); s+=uFlC[i].rgb/(3.1416*max(uFlC[i].w*uFlC[i].w,.1))*smoothstep(w*1.3,w*.45,a)*(b*b)/(w*w)*f; } return s; }
 // 焦げ（x）と、積もったほこり（y）

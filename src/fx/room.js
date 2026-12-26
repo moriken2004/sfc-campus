@@ -30,8 +30,9 @@ export class Geo {
     if (!sk.includes('T')) this.face(X(u0, v0, z1), a, b, du, dv, M('T'), u0, v0); if (!sk.includes('B')) this.face(X(u0, v1, z0), a, nb, du, dv, M('B'), u0, -v1);
   }
   // 行列 M の置き方で、大きさ x × y × z の箱（中心が原点）
-  obox(M, x, y, z, m) { const e = M.elements, A = [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]], c = [e[12], e[13], e[14]], H = [x / 2, y / 2, z / 2], neg = v => [-v[0], -v[1], -v[2]];
-    for (let k = 0; k < 3; k++) for (const s of [1, -1]) { const i = (k + 1) % 3, j = (k + 2) % 3, n = A[k], a = s > 0 ? A[i] : neg(A[i]),
+  obox(M, x, y, z, m, open = 0) {      // open: 1 = 底の面なし、2 = 左右の面もなし
+    const e = M.elements, A = [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]], c = [e[12], e[13], e[14]], H = [x / 2, y / 2, z / 2], neg = v => [-v[0], -v[1], -v[2]];
+    for (let k = 0; k < 3; k++) for (const s of [1, -1]) { if (open && (k === 2 && s < 0 || open > 1 && k === 0)) continue; const i = (k + 1) % 3, j = (k + 2) % 3, n = A[k], a = s > 0 ? A[i] : neg(A[i]),
     o = c.map((v, q) => v + n[q] * s * H[k] - a[q] * H[i] - A[j][q] * H[j]); this.face(o, a, A[j], H[i] * 2, H[j] * 2, m); } }
   // p から q への丸い管（k 角）
   pipe(p, q, r, m, k = 8, cap = false) {
@@ -77,7 +78,7 @@ const KIT = {
     for (let i = 0; i < 6; i++) g.obox(mx(0, 0, .05 + i * .36), w - .05, d - .01, .022, m('gray')); g.obox(mx(0, d / 2 - .004, h / 2), w - .04, .006, h - .04, m('gray')); return 32; },
   books(g, m, q) { let x = -.42; const C = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6'];
     while (x < .38) { const w = .016 + q() * .034, h = .2 + q() * .1, d = .15 + q() * .07; if (q() < .08) { x += .05 + q() * .08; continue; } const le = q() < .06 ? .22 : 0;
-    g.obox(mx(x + w / 2, .13 - d / 2, h / 2, 0, le), w - .002, d, h, m(C[q() * 7 | 0])); g.obox(mx(x + w / 2, .13 - d / 2, h / 2 + .001, 0, le), w - .008, d - .006, h - .006, m('paper'));
+    g.obox(mx(x + w / 2, .13 - d / 2, h / 2, 0, le), w - .002, d, h, m(C[q() * 7 | 0]), 1 + !!g.far); // 表紙の箱に隠れて見えない中身と、棚板に載る底の面は作らない（図書館では棚だけで 50 万枚を超え、1 コマの半分を占めた）
     x += w + (le ? .06 : 0); } return 12; },
   stack(g, m, q) { let z = 0; for (let i = 0; i < 5; i++) {
     const h = .015 + q() * .03; g.obox(mx(q() * .03, q() * .03, z + h / 2, 0, 0, q() * .5), .15 + q() * .06, .21 + q() * .06, h, m(['b0', 'b2', 'b3', 'paper', 'b5'][i])); z += h; } return 2.5; },
@@ -131,16 +132,29 @@ class Kit {
       geo.computeBoundingBox(); const B = geo.boundingBox, c = B.getCenter(new T.Vector3()), h = B.getSize(new T.Vector3()).multiplyScalar(.5); geo.translate(-c.x, -c.y, -c.z);
     t = { k, geo, c, h: [max(.02, h.x), max(.02, h.y), max(.02, h.z)], mass, L: [], cap: 0, o: null }; this.grow(t, 48); this.T.set(k, t); return t;
   }
-  grow(t, n) { const o = new T.InstancedMesh(t.geo, this.mat, n), old = t.o; o.name = 'fx_room_' + t.k; o.frustumCulled = false; o.castShadow = !/keys|cable|strip|slat|lamp/.test(t.k);
+  grow(t, n) { const o = new T.InstancedMesh(t.geo, this.mat, n), old = t.o; o.name = 'fx_room_' + t.k; o.frustumCulled = false; o.renderOrder = 1; o.castShadow = !/keys|cable|strip|slat|lamp|books/.test(t.k);
     o.receiveShadow = true; o.count = 0; o.instanceMatrix.setUsage(T.DynamicDrawUsage); if (old) { o.instanceMatrix.array.set(old.instanceMatrix.array); o.count = old.count; this.map.root.remove(old);
-    old.dispose(); } t.o = o; t.cap = n; this.map.root.add(o); }
+    old.dispose(); } t.o = o; t.cap = n; this.map.root.add(o); if (/^books/.test(t.k)) this.split(t, n); }
+  // 本は数が多い（図書館で 1,000 段を超える）ので、t.o は置き場だけにして、カメラに写る分を毎コマ選んで描く。遠い段は、左右の面のない軽い形
+  split(t, n) {
+    t.o.visible = false; if (!t.far) { const [b, v] = t.k.split('#'), g = new Geo(); g.far = true; KIT[b](g, s => this.cut.mat(TONE[s] || s), rng(v * 71 + b.length)); t.far = g.mesh(); t.far.translate(-t.c.x, -t.c.y, -t.c.z); }
+    t.see = [t.geo, t.far].map((g, i) => { const o = new T.InstancedMesh(g, this.mat, n), old = t.see?.[i]; o.name = 'fx_room_' + t.k; o.frustumCulled = false; o.renderOrder = 1; o.receiveShadow = true; o.count = 0; o.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      if (old) { this.map.root.remove(old); old.dispose(); } this.map.root.add(o); return o; }); this.moved = true;
+  }
+  look(cam) {
+    if (!cam) return; const M = this.vm ||= new T.Matrix4(), N = this.vn ||= new T.Matrix4(), F = this.fr ||= new T.Frustum(), S = this.sp ||= new T.Sphere(new T.Vector3(), 1.2); let any = false; for (const t of this.T.values()) if (t.see && t.L.length) any = true; if (!any) return;
+    cam.updateMatrixWorld(); N.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); if (!this.moved && N.equals(M)) return; M.copy(N); this.moved = false; F.setFromProjectionMatrix(N); const e = cam.position, c = S.center;
+    for (const t of this.T.values()) { if (!t.see) continue; const A = t.o.instanceMatrix.array, V = t.see, n = [0, 0]; for (const it of t.L) { if (!it.live) continue; const k = it.i * 16; c.set(A[k + 12], A[k + 13], A[k + 14]); if (!F.intersectsSphere(S)) continue;
+      const f = c.distanceToSquared(e) > 200 ? 1 : 0, B = V[f].instanceMatrix.array, j = n[f]++ * 16; for (let i = 0; i < 16; i++) B[j + i] = A[k + i]; }
+      for (const f of [0, 1]) { V[f].count = n[f]; V[f].visible = n[f] > 0; if (n[f]) { V[f].instanceMatrix.clearUpdateRanges(); V[f].instanceMatrix.addUpdateRange(0, n[f] * 16); V[f].instanceMatrix.needsUpdate = true; } } }
+  }
   // 床の上の点 (x, y, z) に、向き a で置く。M を渡せば、その行列（形の中心の置き方）のまま
   put(k, x, y, z, a = 0, tag = null, M = null) { const t = this.type(k); if (t.L.length >= t.cap) this.grow(t, t.cap * 2);
     const i = t.L.length, m = M || mx(x, y, z, 0, 0, a).multiply(new T.Matrix4().makeTranslation(t.c.x, t.c.y, t.c.z)), it = { t, i, m, live: true, tag }; t.L.push(it); t.o.count = i + 1; this.set(it); return it; }
-  set(it) { if (it.own) { it.own.set(it); return; } it.t.o.instanceMatrix.array.set(it.m.elements, it.i * 16); this.dirty.add(it.t); }
+  set(it) { if (it.own) { it.own.set(it); return; } it.t.o.instanceMatrix.array.set(it.m.elements, it.i * 16); this.dirty.add(it.t); if (it.t.see) this.moved = true; }
   hide(it) { it.live = false; it.m.makeScale(0, 0, 0); this.set(it); }
   flush() { for (const t of this.dirty) t.o.instanceMatrix.needsUpdate = true; this.dirty.clear(); }
-  clear() { for (const t of this.T.values()) { t.L.length = 0; t.o.count = 0; } }
+  clear() { for (const t of this.T.values()) { t.L.length = 0; t.o.count = 0; if (t.see) for (const o of t.see) { o.count = 0; o.visible = false; } } }
 }
 
 // ── 舞う紙と本。式で飛ばし、床で止める（剛体にしない）
@@ -514,8 +528,8 @@ export class Rooms {
       const y = F.X(x, v), c = it.t.c; this.swing.push({ it, cable: !st, o: new T.Vector3(y[0], y[1], zc + (st ? .02 : .12)), L, c, z: q() * 6.28, a: q() * .5, w: (q() - .5) * 4,
       a0: st ? .5 + q() * .8 : 0, t: 0, s: 1 }); } }
   }
-  update(dt) {
-    this.t += dt; if (this.fly?.n) this.fly.u.uT.value += dt; const day = U.uLamp.value > .5 ? 1.5 : 1.25; let ch = false;
+  update(dt, cam) {
+    this.kit.look(cam); this.t += dt; if (this.fly?.n) this.fly.u.uT.value += dt; const day = U.uLamp.value > .5 ? 1.5 : 1.25; let ch = false;
     for (const s of this.swing) { if (s.done) continue; s.t += dt; const k = Math.sqrt(9.81 / (s.cable ? s.L * .66 : .8));
       if (s.cable || s.c) { s.w += (-k * k * (s.a - (s.a0 || 0)) * (s.cable ? 1 : .6) - 1.1 * s.w) * dt; s.a += s.w * dt;
       const M = mx(s.o.x, s.o.y, s.o.z, 0, 0, s.z).multiply(mx(0, 0, 0, s.cable ? s.a : 0, s.cable ? 0 : s.a, 0)); if (s.cable) M.scale(new T.Vector3(1, 1, s.L));

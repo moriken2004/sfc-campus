@@ -57,7 +57,7 @@ cv.addEventListener('pointerdown', e => {
   // 視点をつかむ要求のあとに呼ぶと InvalidStateError になり、続きが飛ぶ
   drag = e.pointerId; cv._x = e.clientX; cv._y = e.clientY; if (at) cv.setPointerCapture(e.pointerId);
 });
-cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && performance.now() - tap.t < 400) { press(...ndc(e));
+cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && performance.now() - tap.t < 900) { press(...ndc(e));
   if (kind === 'beam') setTimeout(release, 800); else release(); } tap = null; }); cv.addEventListener('pointercancel', () => { drag = 0; tap = null; release(); });
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== cv) release(); side(); });
 cv.addEventListener('pointermove', e => { let dx = 0, dy = 0; if (document.pointerLockElement === cv) { dx = e.movementX; dy = e.movementY; } else if (drag === e.pointerId) { dx = e.clientX - cv._x;
@@ -129,7 +129,7 @@ const aim = (x = 0, y = 0, leaf = false) => { const o = cam.position, d = x || y
   h = leaf && crown(o, d, g ? g.t : 900) || g;
   return { o: o.toArray(), d: d.toArray(), t: h ? h.t : 0, n: h ? h.n : [0, 0, 1], i: h ? h.i : -1, tree: !!h?.tree, sky: !h, p: o.clone().addScaledVector(d, h ? h.t : 90).toArray() }; };
 const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) return; show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold;
-  await ready(); show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
+  await ready(); boom = 7000; show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
   }, release = () => { if (hold) { hold.run?.stop?.(); hold = null; } };
 const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; else if (k === kind && kind === 'collapse') mode = { implode: 'topple', topple: 'quake', quake: 'implode' }[mode]; else kind = k === kind ? '' : k;
   if (kind) ready().then(s => s.sound?.wake?.()).catch(() => { }); side(); };
@@ -173,6 +173,7 @@ if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').m
   P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
 /*カモ*/
 // ── 鴨池のカモ（duck/）。始めの画面が消え、人の体を読み終えたあと、池から 130 m ほどに近づいたら読みこむ。遠いあいだは、0.5 秒に 1 回、距離を見るだけ
+let boom = 0;      // 演出の残り時間（ミリ秒）。この間は、重いときに画面を先に粗くしておく
 let ducks = null, duckT = 1.5; const duck = (dt, real) => { if (ducks) { ducks.speed = show ? show.speed : 1; ducks.update(dt, cam, P); return; } if (ducks !== null || (duckT -= real) > 0) return; duckT = .5; if (!Q.has('shot') && (loading || $('#load'))) return;
   if (Math.min(...[P.p, cam.position].map(p => Math.hypot(Math.max(-135 - p.x, 0, p.x + 26), Math.max(-168 - p.y, 0, p.y + 104)))) > 130) return; ducks = 0; import('./duck/index.js').then(m => m.load({ R, S, map, cam, quality })).then(d => { ducks = window.ducks = d; }).catch(e => console.info('カモを出さない: ' + e.message)); };
 /*カモここまで*/
@@ -186,10 +187,11 @@ const draw = (dt, s) => {/*カモ*/ if (ducks) ducks.draw(cam);/*カモここま
 // 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
 const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 2500, paceWas = null, paceHold = 0, paceBack = 8000;
-const pace = ms => { if (ms > 1000 || rec) return; ma += (Math.min(ms, 150) - ma) * .06; rest -= ms; paceHold -= ms; if (rest > 0) return;
+const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.run ? 7000 : boom - ms; if (boom <= 0) { paceHold = 0; rest = 0; } }
+  ma += (Math.min(ms, 150) - ma) * .06; rest -= ms; paceHold -= ms; if (boom > 0 && fine > .51 && ms > 24 && (fine > .76 ? ma > 20 : rest <= 0 && ma > 32)) { paceWas = null; fine = Math.max(.5, Math.min(.75, fine * .8)); rest = 500; R.setPixelRatio(PR * fine); return; } if (rest > 0) return;
   const set = (f, w) => { paceWas = w ? [fine, ma] : null; fine = f; rest = 1200; R.setPixelRatio(PR * fine); };
   if (paceWas) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
-  if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
+  if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
 let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); t0 = now; draw(dt, sim(dt));
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
 window.sim1 = sim; window.draw1 = draw; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);

@@ -26,7 +26,7 @@ const Sh = new T.Matrix4(), nap = (t = 0) => new Promise(r => setTimeout(r, t));
 
 export class Show {
   static async create(o) { const s = new Show(o); await s.load(); return s; }
-  constructor(o) { Object.assign(this, o); this.t = 0; this.k = 1; this._v = 1; this.Q = []; this.run = []; this.jobs = []; this.pre = null; this.pq = []; this.sk = []; this.mk = []; this.fl = [];
+  constructor(o) { Object.assign(this, o); this.t = 0; this.k = 1; this._v = 1; this.Q = []; this.run = []; this.jobs = []; this.jk = 0; this.pre = null; this.pq = []; this.sk = []; this.mk = []; this.fl = [];
     this.er = new Set(); this.any = false; this.last = null; this.shake = { on: false, p: [0, 0, 0], r: [0, 0, 0] }; this.dustN = 0; this.nz = new T.Vector3(); this.gen = 0; }
   async load() {
     const { renderer: R, scene, map, post, quality } = this, low = quality === 'low'; this.low = low; const col = map.col; this.sound = new Sound({ ray: (o, d, m) => col.ray(o, d, m) });
@@ -110,16 +110,22 @@ export class Show {
   tick(dt) { this.k += (this._v - this.k) * (1 - Math.exp(-dt / .055)); if (Math.abs(this.k - this._v) < .004) this.k = this._v; return dt * this.k; }
   at(w, f) { const t = this.t + w, Q = this.Q; let i = Q.length; while (i > 0 && Q[i - 1][0] > t) i--; Q.splice(i, 0, [t, f]); }
   each(f) { const t0 = this.t, r = { f, t0, a: 0 }; this.run.push(r); return r; }                                     // f(dt, 始まってからの秒) が true を返すまで続ける
+  // 仕事は頼んだ順に行う。壁を割る計算（cut.later）を待つ間は、次へ進まない。1 コマに使う時間が 5 ms に届くまでは続ける
+  work() {
+    const t0 = performance.now(), J = this.jobs, C = this.cut; for (let k = 0; k < 12; k++) {
+      if (C?.bq.length) { let r = false; const q = C.bq[0]; try { r = C.turn(); } catch (e) { if (C.bq[0] === q) C.bq.shift(); this.oops('割る', e); } if (!r) return; } else if (J.length) { this.jk = 0; try { J.shift()(); } catch (e) { this.oops('仕事', e); } } else break;
+      if (performance.now() - t0 > 5) break; } this.jk = 0; }
+  next(f) { this.jobs.splice(this.jk++, 0, f); }      // いま頼まれている仕事より先に行う（続けて呼べば、呼んだ順）
   job(f) { this.jobs.push(f); }                                                                                       // 重い計算は、1 コマに 1 つずつ
   async ready() { while (this.pre || this.pq.length) { this.pump(); await new Promise(r => setTimeout(r, 4)); } }
   pump() { if (this.pre || !this.pq.length) return; const f = this.pq.shift(); let r; try { r = f(); } catch (e) { this.oops('用意', e); } if (r?.then) { const g = this.gen;
     this.pre = r.catch(e => this.oops('用意', e)).finally(() => { if (g === this.gen) this.pre = null; }); } }
   update(s, dt) {
-    this.pump(); this.t += s; const t = this.t; if (this.jobs.length) { const f = this.jobs.shift(); try { f(); } catch (e) { this.oops('仕事', e); } }
+    this.pump(); this.t += s; const t = this.t; this.work();
     while (this.Q.length && this.Q[0][0] <= t) { const [, f] = this.Q.shift(); try { f(); } catch (e) { this.oops('台本', e); } }
     if (s > 0) { const L = this.run; this.run = []; const K = L.filter(r => { r.a += s; try { return !r.f(s, r.a); } catch (e) { this.oops('続き', e); return false; } }); this.run = K.concat(this.run); }
       this.dustN = Math.max(0, this.dustN - s * 46);
-    if (this.phys?.moving !== false) this.do('phys', 'step', s); this.do('collapse', 'update', s); this.do('glass', 'update', s); this.do('rooms', 'update', s); this.do('flora', 'update', s, this.cam);
+    if (this.phys?.moving !== false) this.do('phys', 'step', s); this.do('collapse', 'update', s); this.do('glass', 'update', s); this.do('rooms', 'update', s, this.cam); this.do('flora', 'update', s, this.cam);
       this.marks(s); this.do('smoke', 'update', s, this.cam, this.map); this.do('sparks', 'update', s, this.cam, this.map); this.do('shock', 'update', s, this.cam); this.do('streak', 'update', s); this.do('halo', 'update', this.cam, this.smoke, this.hot); this.sway();
       this.do('sound', 'update', s, this.cam, this._v ? this.k : 0);
   }
@@ -260,24 +266,27 @@ export class Show {
   // ── 壁や地面を割って、塊を飛ばす。jet = 塊を押し出す向きの割合（1 = 面の外へ、-1 = 奥へ）
   crack(c, n, r, o = {}) {
     // 本物の室内の前では、棟の壁と室内を 2 コマに分けて割る（いちどに割ると、撃った瞬間に引っかかる）。家具を飛ばすのは、室内の床まで割れたあと
-    if (r > 1.5 && this.rooms?.realAt?.(c, n)) { const v = s => s.tag === 'room'; this.job(() => this.crack_(c, n, r, { ...o, size: Math.max(o.size || 0, r * .21), debris: 0, only: v })); return this.crack_(c, n, r, { ...o, room: 0, only: s => !v(s) }); }
+    if (r > 1.5 && this.rooms?.realAt?.(c, n)) { const v = s => s.tag === 'room'; this.job(() => this.crack_(c, n, r, { ...o, size: Math.max(o.size || 0, r * .21), debris: 0, only: v, then: null })); return this.crack_(c, n, r, { ...o, room: 0, only: s => !v(s) }); }
     return this.crack_(c, n, r, o); }
-  crack_(c, n, r, { only = null, depth = 1.1, size, seed, v = 9, jet = 1, up = 2.5, from = null, spin = 5, debris = 1, mat = 'conc', room = 1 } = {}) {
-    if (!this.cut) return null; const nb = this.phys?.B?.size || 0; if (nb > 110) size = Math.max(size || 0, .48 + Math.min(.24, (nb - 110) * .002));      // 動いている塊が多いときは、少し粗く割る（粗すぎると、壁が薄い板に見える）
-    const b = this.do('cut', 'breach', { c, n, r, depth, size, seed, only }); if (!b) return null; const q = rng(seed + 5), o = from || mad(c, n, -r * .45 * Math.sign(jet || 1));
+  // 割る計算は別の処理（Worker）で行う。できたら穴をあけ、塊は 1 コマに 5 ms ずつ飛ばす。then(結果) は、割れたあとに呼ぶ
+  crack_(c, n, r, o) { if (this.cut) this.next(() => this.crack1_(c, n, r, o)); }
+  crack1_(c, n, r, { only = null, depth = 1.1, size, seed, v = 9, jet = 1, up = 2.5, from = null, spin = 5, debris = 1, mat = 'conc', room = 1, then } = {}) {
+    const nb = this.phys?.B?.size || 0; if (nb > 90) size = Math.max(size || 0, .48 + Math.min(.24, (nb - 90) * .002));      // 動いている塊が多いときは、少し粗く割る（粗すぎると、壁が薄い板に見える）
+    this.cut.later({ c, n, r, depth, size, seed, only }, b => { const q = rng(seed + 5), o = from || mad(c, n, -r * .45 * Math.sign(jet || 1));
       this.do('streak', 'erase', c, r * .97); if (b.furn?.length) this.do('flora', 'toss', b.furn, { p: o, r: r * 2.4, power: v / 9 });
     // 穴にかかった窓は砕け、穴のふちからは、しばらくかけらがこぼれる
     if (b.glass?.length) { this.do('glass', 'hit', { p: c, n, r, v: Math.max(3, v * .6), seed }); this.do('cut', 'drop', b.glass); }
       if (debris && r > 1.2 && b.edge?.length) this.do('phys', 'crumble', { edge: b.edge, count: Math.round((this.low ? 40 : 90) * debris), seed });
-    // それでも多いときは、大きい順に残し、小さい物は細かな破片にする
-    let L = b.pieces; if (nb > 110) { const k = Math.max(9, Math.round(40 - (nb - 110) * .2)), x = L.length - k; if (x > 0) { L = L.slice().sort((a, b) => (b.mass || 0) - (a.mass || 0)).slice(0, k);
+    // それでも多いときは、大きい順に残し、小さい物は細かな破片にして消す（消さないと、割れたのにもとの所に浮いたまま残る）。前に割れて、もう動いている塊は残す
+    let L = b.pieces, D = []; if (nb > 90 || (this.low && L.length > 24)) { const k = nb > 90 ? Math.max(8, Math.round(36 - (nb - 90) * .25)) : 24, x = L.length - k; if (x > 0) { const A = L.slice().sort((a, b) => (b.mass || 0) - (a.mass || 0)); L = A.filter((p, i) => i < k || p.b); D = A.filter((p, i) => i >= k && !p.b);
       this.do('phys', 'debris', { p: mad(c, n, .2), n: mul(n, Math.sign(jet) || 1), count: Math.min(this.low ? 40 : 110, x * 6), size: [.06, .19], v, spread: .9, kind: mat, seed: seed + 21 }); } }
-    for (const pc of L) { const d = sub(pc.c, o), l = len(d) || 1, e = cl(1.25 - dist(pc.c, c) / (r * 1.25), .12, 1), s = v * e / (1 + Math.pow((pc.mass || 40) / 260, .55)) * (.65 + .7 * q()),
+    const fly = pc => { const d = sub(pc.c, o), l = len(d) || 1, e = cl(1.25 - dist(pc.c, c) / (r * 1.25), .12, 1), s = v * e / (1 + Math.pow((pc.mass || 40) / 260, .55)) * (.65 + .7 * q()),
       f = q() < .24 ? -.45 : 1; this.do('phys', 'add', pc, { v: [(d[0] / l * .8 + n[0] * jet * .9 * f) * s + (q() - .5) * 1.4, (d[1] / l * .8 + n[1] * jet * .9 * f) * s + (q() - .5) * 1.4,
-      (d[2] / l * .55 + n[2] * jet * .9) * s + up * e * (.4 + q())], w: [0, 0, 0].map(() => (q() - .5) * 2 * spin * e) }); }
+      (d[2] / l * .55 + n[2] * jet * .9) * s + up * e * (.4 + q())], w: [0, 0, 0].map(() => (q() - .5) * 2 * spin * e) }); };
+    let i = 0; const some = () => { const t0 = performance.now(); while (i < L.length && performance.now() - t0 < 5) fly(L[i++]); while (i >= L.length && D.length && performance.now() - t0 < 5) this.do('cut', 'erase', D.pop()); if (i < L.length || D.length) { this.jk = 0; this.next(some); } }; this.next(some);
     if (debris) for (const [k, u] of [[1, 1], [-1, .35]]) this.do('phys', 'debris', { p: mad(c, n, .15 * k), n: mul(n, k), count: Math.round((this.low ? 90 : 260) * r * r / 7 * debris * u), size: [.02, .11],
       v: v * 1.15, spread: .75, kind: mat, seed: seed + 9 * k });
-      if (room && Math.abs(n[2]) < .6 && r > 1.2) this.do('rooms', 'blast', { p: c, n, r, power: cl(v / 13 * room, .1, 1.6), seed, out: jet < 0 ? .1 : .5 }); return b;
+      if (room && Math.abs(n[2]) < .6 && r > 1.2) this.next(() => this.do('rooms', 'blast', { p: c, n, r, power: cl(v / 13 * room, .1, 1.6), seed, out: jet < 0 ? .1 : .5 })); then?.(b); });
   }
 
   // ── 爆発ひとつ。p 中心、n 面の向き、w 大きさ（1 = 火の玉の半径 7.6 m）。どの演出もこれを使う
@@ -585,10 +594,10 @@ export class Show {
     // 軒や屋上のふちの、弱い所が落ちる（近い所から）
     W.filter(k => k.wall).sort((a, b) => dist(a.p, e) - dist(b.p, e)).slice(0, 9).forEach((k, i) => this.at(T0 + 1.1 + i * .85 + r() * .5, () => { const q = eave(k), p = [q[0], q[1], q[2] - .1 - r() * .7];
       if (p[2] - e[2] > 45 || this.phys?.B?.size > 230) return;
-      const b = this.crack(p, k.n, (i < 4 ? 1.8 : 1.3) + r() * .9, { depth: .8, size: .5, seed: X.seed + 90 + i, v: 1.8, up: .2, jet: .9, spin: 1.6, debris: .7 });
-      if (b?.pieces.length) { this.sound.rubble({ p, m: 300, v: 6, n: 12, delay: .6 });
+      this.crack(p, k.n, (i < 4 ? 1.8 : 1.3) + r() * .9, { depth: .8, size: .5, seed: X.seed + 90 + i, v: 1.8, up: .2, jet: .9, spin: 1.6, debris: .7, then: b => {
+      if (b.pieces.length) { this.sound.rubble({ p, m: 300, v: 6, n: 12, delay: .6 });
       for (let m = 0; m < 4; m++) this.puff({ kind: 'puff', p: mad(p, k.n, .4 + r()), r: .6 + r() * .4, t: 3.2, v: mad(mul(k.n, 1 + r()), up, -2 - r() * 3), drag: .4, rise: -1.2, spread: .8, col: DUST.conc,
-      dens: .30, grow: 1.7, delay: r() * .5 }); } }));
+      dens: .30, grow: 1.7, delay: r() * .5 }); } } }); }));
     // 明かりがちらついて消え、軒先の電線や灯具が火花を散らす
     this.flicker(T0, T1, X.seed % 97);
       W.filter(k => k.wall).slice(0, 6).forEach((k, i) => this.at(T0 + .7 + i * .9 + r() * .7, () => { const q = eave(k);

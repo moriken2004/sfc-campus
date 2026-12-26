@@ -33,6 +33,8 @@ function plump(P) {
     [[-.5, -.5], [-.5, .5], [.5, -.5], [.5, .5]]) for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) out.push(P[i * 3 + k] + (m[k] * e + v[k] * f) * .02); return Float32Array.from(out);
 }
 
+// 10 cm に満たない面（見切りや取っ手など）は、塊の当たりに使わない。塊 1 つが何百枚もの面に触れると、1 歩の計算がその枚数ぶん重くなる
+const tiny = (F, o) => { for (let a = o; a < o + 3; a++) if (max(F[a], F[a + 3], F[a + 6]) - min(F[a], F[a + 3], F[a + 6]) >= .1) return false; return true; };
 export class Phys {
   static async create(map, cut) { await R.init(); return new Phys(map, cut); }
   constructor(map, cut) {
@@ -61,7 +63,7 @@ export class Phys {
   load(a, b, c) {
     const k = (a * 8192 + b) * 64 + c; if (this.cell.has(k)) return; const C = this.map.col, F = C.F, N = C.N, L = [], E = [], own = [], lo = c * GZ, hi = lo + GZ, inc = this.inc;
     C.near(a * G, b * G, (a + 1) * G - .001, (b + 1) * G - .001, i => {
-      const o = i * 9, p = F[o + 2], q = F[o + 5], r = F[o + 8]; if (F[o] > 9e6 || (p > hi && q > hi && r > hi) || (p < lo && q < lo && r < lo) || inc.has(i)) return;
+      const o = i * 9, p = F[o + 2], q = F[o + 5], r = F[o + 8]; if (F[o] > 9e6 || (p > hi && q > hi && r > hi) || (p < lo && q < lo && r < lo) || inc.has(i) || tiny(F, o)) return;
       if (i < C.n1) { inc.add(i); own.push(i); L.push(i); return; } const s = this.cut.src(i); if (!s || s.piece?.b) return;
         const g = !s.piece && s.st.gp.length ? s.st.group(s.t) : null, m = abs(N[i * 3 + 2]) < .7 ? E : L; if (!g) { inc.add(i); own.push(i); m.push(i); } else if (!g.own) { g.own = 1; own.push(g);
         if (g.F.length && !(g.up <= .5)) (g.up ? L : m).push(g.F); }      // 割れ口は、上を向いた面だけを、細かく分ける前の粗い形で渡す
@@ -147,11 +149,11 @@ export class Phys {
   // ── 1 コマ
   step(dt) {
     const nx = this.tc > 11 ? 1 : 2; dt = max(1e-4, min(dt, (nx + .5) * this.h - this.acc)); this.cut.tick(dt); const L = this.cut.last; if (L && (L.t += dt) > .25) this.cut.last = null; this.acc += dt; let n = 0;
-      while (this.acc >= this.h - 1e-9 && n < nx) { this.acc -= this.h; n++; const c = this.count, t = performance.now(); this.h = c > 140 ? 2 * H : c < 110 ? H : this.h; this.sub(this.h);
-      this.tc += (performance.now() - t - this.tc) * .2; } if (this.cr.length) this.crack1();      // 塊が多い間は、1 歩を 1/30 秒にする。1 歩に 11 ms より長くかかる間は 1 コマ 1 歩までにして、時間のほうをゆっくり進める（破片も同じ dt）
+      while (this.acc >= this.h - 1e-9 && n < nx) { this.acc -= this.h; n++; const c = this.count, t = performance.now(); this.h = c > 140 || (c > 24 && this.tc > 5) ? 2 * H : c < 110 && this.tc < 3 ? H : this.h; this.sub(this.h);
+      this.tc += (performance.now() - t - this.tc) * .2; } if (this.cr.length) this.crack1();      // 塊が多い間と、1 歩に 5 ms より長くかかる間は、1 歩を 1/30 秒にする（3 ms を切ったら戻す）。1 歩に 11 ms より長くかかる間は 1 コマ 1 歩までにして、時間のほうをゆっくり進める（破片も同じ dt）
     const a = this.acc / this.h; for (const o of this.B) { if (o.fx) continue; A.lerpVectors(o.p0, o.p1, a); Q.slerpQuaternions(o.q0, o.q1, a); if (o.pc) this.pose(o, A, Q);
       else o.draw?.(o.M.compose(A, Q, ONE), false); }
-    if (this.cut.left < 320) this.thin(); this.deb.step(dt); const mv = this.moving, s = this.map.sky.sun.shadow; if (mv && (this.fr++ & 1) === 0) s.needsUpdate = true;
+    if (this.cut.left < 320) this.thin(); this.deb.step(dt); const mv = this.moving, s = this.map.sky.sun.shadow; if (mv && this.fr++ % 3 === 0) s.needsUpdate = true;
       if (this.was && !mv) { s.needsUpdate = true; this.map.far?.(); } this.was = mv;      // 構内全体の影は、みな止まってから 1 回だけ
   }
   sub(D) {

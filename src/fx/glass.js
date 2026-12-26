@@ -313,7 +313,7 @@ export class Glass {
   update(dt) {
     if (!this.shards) return; this.t += dt; const S = this.shards, t0 = performance.now(); S.u.uT.value = this.t; let k = 0;
       while (this.Q.length && this.Q[0].t <= this.t) { const j = this.Q.shift(); if (!j.k) this.drop(j.w, rng(j.seed)); else if (j.w.st > 1 || j.k === 1 && j.w.st) continue; else this.smash(j);
-        if (++k > 3 && performance.now() - t0 > 7) break; }
+        if (++k && performance.now() - t0 > 4) break; }
       if (k) { S.flush(); this.crumbs.flush(); for (const M of [this.keep, this.hole]) for (const q of M.values()) q.flush(); }
     if (this.sy?.p && this.t - this.sy.t > .05) { this.emit('break', { p: this.sy.p, n: Math.max(1, round(this.sy.n)), power: 1 }); this.sy = null; }
     const R = this.rooms; if (R?.zone && R.zone.length !== this.zn) { this.zn = R.zone.length; for (const w of this.W) if (w.hq !== undefined && R.covers(w.c, w.n)) { w.H.del(w.hq); w.hq = undefined; w.H.flush(); } }

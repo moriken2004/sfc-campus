@@ -16,7 +16,7 @@ class Moving {
     g.setIndex(new T.BufferAttribute(I, 1)); g.boundingSphere = new T.Sphere(new T.Vector3(...L[0].c), 90); const R = this.R = new Float32Array(this.n * 16); for (let k = 0; k < this.n; k++) R[k * 16] = R[k * 16 + 5] = R[k * 16 + 10] = R[k * 16 + 15] = 1;
     const t = this.tex = new T.DataTexture(R, 4, this.n, T.RGBAFormat, T.FloatType); t.needsUpdate = true; const tab = { value: t }, m = uber({ uv: new T.Vector3(0, 0, 1), piece: true }), f = m.onBeforeCompile;
     m.onBeforeCompile = s => { f(s); s.uniforms.uPc = tab; }; const dm = pieceDepth(), d = dm.onBeforeCompile; dm.onBeforeCompile = s => { d(s); s.uniforms.uPc = tab; };
-    const o = this.o = new T.Mesh(g, m); o.customDepthMaterial = dm; o.name = 'fx_inside_' + name; o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; map.root.parent.add(o);
+    const o = this.o = new T.Mesh(g, m); o.customDepthMaterial = dm; o.name = 'fx_inside_' + name; o.renderOrder = 1; o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; map.root.parent.add(o);
   }
   set(it) { _m.multiplyMatrices(it.m, it.inv); this.R.set(_m.elements, it.row * 16); this.tex.needsUpdate = true; }
   off() { const o = this.o; o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); o.customDepthMaterial.dispose(); this.tex.dispose(); }
