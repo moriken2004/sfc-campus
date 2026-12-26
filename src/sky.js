@@ -2,7 +2,7 @@
 import * as T from '../lib/three.module.min.js';
 const D = Math.PI / 180, LUM = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
 // 名前: 空の明るさ, 日ざしの明るさ（水平面・垂直面の放射照度。Blender 版 shot.py の PHOTO と同じ）
-const LEVEL = { cumulus: [1.35, 4.9], winter: [.60, 4.5], overcast: [3.4, 0], evening: [.62, 2.6], sunset2: [.34, .16], dusk: [.11, 0], moon: [.00062, .0013], gloom: [.09, 0], cnight: [.00095, 0] };
+const LEVEL = { cumulus: [1.35, 4.9], winter: [.60, 4.5], overcast: [3.4, 0], evening: [.62, 2.6], sunset2: [.34, .16], dusk: [.11, 0], moon: [.00045, .00030], gloom: [.09, 0], cnight: [.00060, 0] };
 // くもり・雨の日の夕方（gloom）と夜（cnight）は、くもり空の写真を暗くして色を付ける
 const FILE = { gloom: 'overcast', cnight: 'overcast' }, TINT = { gloom: [.80, .97, 1.26], cnight: [1.07, .98, .90] };
 

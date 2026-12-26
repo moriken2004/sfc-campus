@@ -168,7 +168,7 @@ const AO = /* glsl */`
     float w_=max(gWet,gM); if(w_>.05) reflectedLight.directSpecular+=fireSpec(vWP,R_,mix(roughnessFactor*.5,.03,gPd))*mix(.02+.98*pow(1.-c_,5.),.6,gM)*w_;
 #endif
   }
-  reflectedLight.indirectDiffuse+=gRm*diffuseColor.rgb; reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*mix(.6,.45,uNite):uLamp*mix(1.7,1.5,uNite))*diffuseColor.rgb; reflectedLight.indirectDiffuse+=uNite*(uLMon>.5?.0004:mix(.0016,.0005,smoothstep(.10,.55,gVis)))*vec3(.66,.82,1.)*(diffuseColor.rgb+(uLMon>.5?0.:.06)); }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
+  reflectedLight.indirectDiffuse+=gRm*diffuseColor.rgb; float gNl=dot(gL,vec3(.2126,.7152,.0722)); /* 夜は、灯りから離れた弱い光を強めに落として、明るい所と暗い所の差を付ける */ reflectedLight.indirectDiffuse+=gL*mix(1.,min(1.,1.08*gNl/(gNl+.014)),uNite)*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*mix(.6,.45,uNite):uLamp*mix(1.7,1.5,uNite))*diffuseColor.rgb; reflectedLight.indirectDiffuse+=uNite*(uLMon>.5?.0004:mix(.0016,.0005,smoothstep(.10,.55,gVis)))*vec3(.66,.82,1.)*(diffuseColor.rgb+(uLMon>.5?0.:.06)); }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
 `;
 
 const SURF = /* glsl */`
