@@ -19,7 +19,8 @@ function heights(map) {
   return (x, y) => { const i = (x - bx) / C, j = (y - by) / C; return i < 0 || j < 0 || i >= nx || j >= ny ? 22 : B[(j | 0) * nx + (i | 0)]; };
 }
 // 池の水面の高さ。ふだんは映り込み（map.js の mirror）が入れるが、軽い画質では映り込みを用意せず −99 のままなので、水の形から求める（いちばん点の多い高さ）
-function level(S) { if (U.uPoolZ.value > -90) return; let o = null; S.traverse(q => { if (q.userData.c?.how === 'water') o ||= q; }); if (!o) throw new Error('池の水面が見つからない'); const p = o.geometry.attributes.position, n = {}; for (let i = 0; i < p.count; i++) { const z = (p.array[i * 4 + 2] * o.scale.z + o.position.z).toFixed(2); n[z] = (n[z] || 0) + 1; } U.uPoolZ.value = +Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; }
+function level(S) { if (U.uPoolZ.value > -90) return; let o = null; S.traverse(q => { if (q.userData.c?.n === 'site_water') o ||= q;      // 中高のプールにも水面がある
+  }); if (!o) throw new Error('池の水面が見つからない'); const p = o.geometry.attributes.position, n = {}; for (let i = 0; i < p.count; i++) { const z = (p.array[i * 4 + 2] * o.scale.z + o.position.z).toFixed(2); n[z] = (n[z] || 0) + 1; } U.uPoolZ.value = +Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; }
 const rest = () => new Promise(r => setTimeout(r, 30));
 
 export async function load({ R, S, map, cam, quality = 'high', base = './data/' }) {

@@ -52,12 +52,12 @@ const cv = R.domElement; let drag = 0, tap = null, nolock = !cv.requestPointerLo
 cv.addEventListener('pointerdown', e => {
   const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); return; }                                     // 視点をつかんでいる間のクリックで発動
   // 指では、たたいた所へ。マウスも、演出を選んであれば、押した所へ発動し、引くと見回す（選んでいなければ、視点をつかむ）。光線は押さえたまま動かすとなぞる
-  const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
     if (kind === 'beam') setTimeout(() => { if (tap === q) { tap = null; press(...ndc(e)); } }, 200); }
   // 視点をつかむ要求のあとに呼ぶと InvalidStateError になり、続きが飛ぶ
   drag = e.pointerId; cv._x = e.clientX; cv._y = e.clientY; if (at) cv.setPointerCapture(e.pointerId);
 });
-cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && performance.now() - tap.t < 900) { press(...ndc(e));
+cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && e.timeStamp - tap.t < 400) { press(...ndc(e));
   if (kind === 'beam') setTimeout(release, 800); else release(); } tap = null; }); cv.addEventListener('pointercancel', () => { drag = 0; tap = null; release(); });
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== cv) release(); side(); });
 cv.addEventListener('pointermove', e => { let dx = 0, dy = 0; if (document.pointerLockElement === cv) { dx = e.movementX; dy = e.movementY; } else if (drag === e.pointerId) { dx = e.clientX - cv._x;
