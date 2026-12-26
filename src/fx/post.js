@@ -123,6 +123,8 @@ export class Post {
   free() { for (const k of ['S', 'H', 'F', 'W', 'G']) if (this[k]) { this[k].depthTexture?.dispose(); this[k].dispose(); this[k] = null; } this.B?.forEach(b => b.dispose()); this.B = null; }
   pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); this.r.render(this.qs, this.qc); }
   busy(s) { return s.children.some(o => o.visible && (o.children.length > 0 || !o.geometry || ((o.geometry.instanceCount ?? 1) > 0 && (o.count ?? 1) > 0))); }
+  out = null;      // 描き出す先。null = 画面。下ごしらえの試し描きは、ここに小さな描画面を入れて、画面には 1 度も描かない
+  force = false;      // 軽い画質でも、重ね合わせの道すじで描く（その計算プログラムを、先に画面へ 1 度通しておくため）
   hold = false;      // 撃つ前の下ごしらえの間（show.js の warm）。試しに出した煙や火を、ふだんのコマには描かない
   render(scene, cam, dt = 1 / 60) {
     const R = this.r, u = this.u, fl = this.flash, X = Math.max(R.toneMappingExposure, 1e-6), fx = !this.hold && this.busy(this.fx), fi = !this.hold && this.busy(this.fine), wa = !this.hold && this.busy(this.warp), f0 = this.fl0;
@@ -130,7 +132,7 @@ export class Post {
     const q = Math.exp(-(fl.equals(f0) ? dt : Math.max(0, dt - 1 / 60)) / this.flashT), g = this.glare, k = g > 0 ? Math.max(0, (g + .12) * q - .12) / g : 0;
     f0.copy(fl.set(fl.x * k, fl.y * k ** 1.12, fl.z * k ** 1.3).multiplyScalar(.9999)); const fs = this.glare > 1e-3;      // 弱まるほど、少しだけ赤みが残る
     D.uExp.value = u.uX.value = X;
-    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs)) { R.render(scene, cam); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
+    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs && !this.force)) { R.setRenderTarget(this.out); R.render(scene, cam); R.setRenderTarget(null); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
     R.getDrawingBufferSize(this.sz); if (this.sz.x !== this.w || this.sz.y !== this.h || !this.S) this.alloc(this.sz.x, this.sz.y);
     const { S, H, B, m } = this, ar = R.info.autoReset, ac = R.autoClear, ca = R.getClearAlpha(), pix = 2 * Math.tan(cam.fov * Math.PI / 360) / cam.zoom; R.getClearColor(this.cc);
     S.resolveDepthBuffer = fx || fi || wa; R.setRenderTarget(S); R.render(scene, cam);      // 重ねる物が無いコマは、奥行きを読める形に落とす手間を省く
@@ -151,7 +153,7 @@ export class Post {
     if (fs && this.flashAt) {
       const q = this.v3.copy(this.flashAt).applyMatrix4(cam.matrixWorldInverse), k = q.z < -.1; q.applyMatrix4(cam.projectionMatrix); u.uFlP.value.set(k ? q.x * .5 + .5 : 9, k ? q.y * .5 + .5 : 9, 1);      // 目の後ろの光は、ほとんどかぶらない
     } else u.uFlP.value.z = 0;
-    u.uFlash.value.copy(fl); this.pass(m.last, null); R.autoClear = ac; R.info.autoReset = ar;
+    u.uFlash.value.copy(fl); this.pass(m.last, this.out); if (this.out) R.setRenderTarget(null); R.autoClear = ac; R.info.autoReset = ar;
   }
   get glare() { return Math.max(this.flash.x, this.flash.y, this.flash.z); }      // いまの閃光の強さ（目の慣れの計測を休むかどうかに使う）
   dispose() { this.free(); for (const k in this.m) this.m[k].dispose(); this.u.uInv.value.dispose(); this.q.geometry.dispose(); }
