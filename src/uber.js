@@ -144,7 +144,7 @@ const SURF = /* glsl */`
 #ifndef PIECE
   if(uLMon>.5) { lm=texture2D(uLM,vL); lm.rgb*=lm.rgb; } else
 #endif
-  { vec2 t=topUV(vWP.xy+N0.xy*.35); lm=(t.x<0.||t.y<0.||t.x>1.||t.y>1.)?vec4(0.,0.,0.,1.):texture2D(uGnd,t); lm.a=mix(.27+.73*lm.a,1.-(1.-lm.a)*(1.-lm.a)*.62,uWin*.75); if(N0.z<.5) lm.a*=gV0; if(uLamp>.5) lm.rgb=max(lm.rgb,vec3(.042*(1.-openSky(vWP)))); }
+  { vec2 t=topUV(vWP.xy+N0.xy*.35); lm=(t.x<0.||t.y<0.||t.x>1.||t.y>1.)?vec4(0.,0.,0.,1.):texture2D(uGnd,t); lm.a=mix(.27+.73*lm.a,1.-(1.-lm.a)*(1.-lm.a)*.62,uWin*.75); if(N0.z<.5) lm.a*=gV0; if(uLamp>.5){ float o=openSky(vWP); if(o<.9){ vec2 q=vec2(1.3)/uTopBox.zw; float z=vWP.z+.3; o=max(o,1.-smoothstep(0.,.6,min(min(texture2D(uTop,t+vec2(q.x,0.)).r,texture2D(uTop,t-vec2(q.x,0.)).r),min(texture2D(uTop,t+vec2(0.,q.y)).r,texture2D(uTop,t-vec2(0.,q.y)).r))-z)); } lm.rgb=max(lm.rgb,vec3(.042*(1.-o))); } }      // 鳥居の横木や標識のような細い覆いの下は、灯りのある軒下とみなさない
   gVis=uLMon>.5?sqrt(lm.a*lm.a+.0036):lm.a;      // 棟の中の奥まった部屋も、窓や廊下から回ってくる光で、開けた空の 6 % までは明るい（照明を作っていない部屋を真っ黒にしない。足すのでなく下限をなめらかに付けるので、境目が見えない）
   gL=lm.rgb*lm.rgb*6.*vec3(1.131,.984,.769);      // 夜の灯りの地図は明るさだけ。色はここで付ける（外灯と室内の灯りの中ほどの、少し黄色い白）
 #ifdef CLEAR
