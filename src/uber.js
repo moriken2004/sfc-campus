@@ -1,0 +1,200 @@
+// 構内の全部の面に使う 1 種類の材質。材質の番号で表（色・粗さ・目地・模様）を引き、目地・汚れ・ぬれ・水たまり・雪・窓の中の部屋・夜の灯りまで、この中で描く
+import * as T from '../lib/three.module.min.js';
+
+export const U = {   // 全部の面で共有する値
+  uTab: { value: null }, uDet: { value: null }, uGrime: { value: null }, uTop: { value: null }, uGnd: { value: null },
+  uTopBox: { value: new T.Vector4(-350, -270, 480, 540) }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uLamp: { value: 0 }, uTime: { value: 0 }, uAmb: { value: new T.Vector3(1, 1, 1) },
+  uGrass: { value: new T.Vector3(1, 1, 1) }, uDyn: { value: null }, uDynM: { value: new T.Matrix4() }, uDynOn: { value: 0 }, uHaze: { value: new T.Vector4(.6, .7, .8, .00004) }, uPics: { value: null }, uPicE: { value: 1 }, uRoom: { value: 1 }
+};
+
+Object.assign(U, { uSunD: { value: new T.Vector3(0, 0, 1) }, uSunC: { value: new T.Vector3() }, uAmbU: { value: new T.Vector3() }, uAmbD: { value: new T.Vector3() }, uSh: { value: null }, uShM: { value: new T.Matrix4() }, uFsh: { value: null }, uFshM: { value: new T.Matrix4() }, uWind: { value: 1 }, uNear: { value: new T.Vector3(40, 90, 8) }, uPal: { value: null }, uEye: { value: new T.Vector3() }, uTurf: { value: null }, uGrs: { value: null }, uHt: { value: null }, uWin: { value: 0 }, uRefl: { value: null }, uReflM: { value: new T.Matrix4() }, uReflOn: { value: 0 }, uReflZ: { value: -99 }, uPoolZ: { value: -99 }, uHard: { value: 0 } });
+// 壊す演出（fx/）が書き込む値。火の光: 位置と届く半径、強さと玉の半径。焦げ: 球の中心と半径、濃さ（正 = すす、負 = ほこり）。煙の影: 太陽の側から見た煙の濃さの絵。飛ぶ塊: 番号ごとの、もとの位置 → 今の位置の行列の表（4×N）
+const many = (n, f) => Array.from({ length: n }, f);
+Object.assign(U, { uFlN: { value: 0 }, uFlP: { value: many(6, () => new T.Vector4(0, 0, -999, 1)) }, uFlC: { value: many(6, () => new T.Vector4(0, 0, 0, 1)) }, uBnN: { value: 0 }, uBnP: { value: many(24, () => new T.Vector4(0, 0, -999, 1)) }, uBnK: { value: many(24, () => 0) }, uSmS: { value: null }, uSmM: { value: new T.Matrix4() }, uSmOn: { value: 0 }, uPc: { value: null } });
+// 歩く人の影: 棒の数、体のまん中、太陽の向き、それに直角な 2 つの軸、棒の両端（平面の上）と太さ
+Object.assign(U, { uBoN: { value: 0 }, uBoC: { value: new T.Vector3() }, uBoD: { value: new T.Vector3(0, 0, 1) }, uBoX: { value: new T.Vector3(1, 0, 0) }, uBoY: { value: new T.Vector3(0, 1, 0) }, uBoA: { value: many(20, () => new T.Vector4()) }, uBoR: { value: many(20, () => 0) } });
+
+// 影の地図を「比べて読む」命令（sampler2DShadow）が効くかを、始めに 1 度だけ試す。いつも 0 を返す機種（iPhone のシミュレーターなど）では全部が日かげになるので、深さをそのまま読んで、自分で比べる
+export const CMP = (() => { try { if (/[?&]cmp=0/.test(location.search)) return false; const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return true; const x = gl.createTexture(), D = gl.TEXTURE_2D, f = gl.createFramebuffer(), p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, 'void main(){ gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0.,1.); }'], [gl.FRAGMENT_SHADER, 'precision highp float; precision highp sampler2DShadow; uniform sampler2DShadow s; out vec4 o; void main(){ o=vec4(texture(s,vec3(.5,.5,.2)),texture(s,vec3(.5,.5,.8)),0.,1.); }']]) { const h = gl.createShader(t); gl.shaderSource(h, '#version 300 es\n' + s); gl.compileShader(h); gl.attachShader(p, h); }
+  gl.linkProgram(p); gl.bindTexture(D, x); gl.texStorage2D(D, 1, gl.DEPTH_COMPONENT24, 4, 4); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(D, k, v);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, D, x, 0); gl.clearDepth(.5); gl.clear(gl.DEPTH_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(p); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const b = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); const bad = !gl.getError() && gl.getProgramParameter(p, gl.LINK_STATUS) && b[3] === 255 && !(b[0] > 200 && b[1] < 50); gl.getExtension('WEBGL_lose_context')?.loseContext(); return !bad; } catch { return true; } })();
+export const plain = d => { if (!CMP) { d.compareFunction = null; d.minFilter = d.magFilter = T.NearestFilter; } return d; }, SHS = CMP ? 'sampler2DShadow' : 'sampler2D';
+const PCF4 = (s, p, r) => `{ vec2 n_=vec2(textureSize(${s},0)),q_=${p}.xy*n_-.5,f_=fract(q_),e_=1./n_; q_=(floor(q_)+.5)*e_; vec4 d_=step(vec4(${p}.z),vec4(textureLod(${s},q_,0.).r,textureLod(${s},q_+vec2(e_.x,0.),0.).r,textureLod(${s},q_+vec2(0.,e_.y),0.).r,textureLod(${s},q_+e_,0.).r)); ${r}mix(mix(d_.x,d_.y,f_.x),mix(d_.z,d_.w,f_.x),f_.y); }`;
+if (!CMP) { const c = T.ShaderChunk, a = 'shadow = step( shadowCoord.z, depth );'; c.shadowmap_pars_fragment = c.shadowmap_pars_fragment.replace(a, PCF4('shadowMap', 'shadowCoord', 'shadow=')); }
+
+// 日なたか日かげか: 近くは細かい影の地図、その外は構内全体の影の地図
+export const SHADOW = /* glsl */`
+float shT(highp ${SHS} s, vec3 p)${CMP ? '{ return texture(s,p); }' : PCF4('s', 'p', 'return ')}
+uniform highp ${SHS} uSh, uFsh; uniform mat4 uShM, uFshM, uSmM; uniform sampler2D uSmS; uniform float uSmOn;
+float farSh(vec3 p){ vec3 r=(uFshM*vec4(p,1.)).xyz; vec2 d=abs(r.xy-.5); if(max(d.x,d.y)>.499||r.z>1.) return 1.; vec2 t=vec2(.7/float(textureSize(uFsh,0).x)); float z=r.z-.0011; return .25*(shT(uFsh,vec3(r.xy+t,z))+shT(uFsh,vec3(r.xy-t,z))+shT(uFsh,vec3(r.xy+t*vec2(1.,-1.),z))+shT(uFsh,vec3(r.xy+t*vec2(-1.,1.),z))); }
+float nearK(vec3 p){ vec3 q=(uShM*vec4(p,1.)).xyz; vec2 e=abs(q.xy-.5)*2.; return smoothstep(.86,.98,max(e.x,e.y)); }
+float farOnly(vec3 p){ float k=nearK(p); return k<.001?1.:mix(1.,farSh(p),k); }
+float sunVis(vec3 p){ float k=nearK(p), n=1.; if(k<.999){ vec3 q=(uShM*vec4(p,1.)).xyz; n=shT(uSh,vec3(q.xy,q.z-.0004)); } return k<.001?n:mix(n,farSh(p),k); }
+// 歩く人が落とす影。影の地図は止まった物だけを写すので、体は丸い棒の集まりとみなし、太陽から見た平面の上で棒までの近さを測る（棒の位置は avatar/avatar.js の cast が毎コマ入れる）
+uniform int uBoN; uniform vec3 uBoC, uBoD, uBoX, uBoY; uniform vec4 uBoA[20]; uniform float uBoR[20];
+float bodySh(vec3 p){ if(uBoN<1) return 1.; vec3 q=p-uBoC; float t=dot(q,uBoD); vec2 s=vec2(dot(q,uBoX),dot(q,uBoY)); if(t>.2||dot(s,s)>1.8) return 1.; float d=1.;
+  for(int i=0;i<20;i++){ if(i>=uBoN) break; vec2 a=s-uBoA[i].xy,b=uBoA[i].zw-uBoA[i].xy; d=min(d,length(a-b*clamp(dot(a,b)/max(dot(b,b),1e-5),0.,1.))-uBoR[i]); } return smoothstep(-.014+.004*min(t,0.),.014-.006*min(t,0.),d); }
+float smokeOnly(vec3 p){ if(uSmOn<.5) return 1.; vec2 t=(uSmM*vec4(p,1.)).xy; return min(t.x,t.y)<.002||max(t.x,t.y)>.998?1.:1.-textureLod(uSmS,t,0.).r; }      // 煙が落とす影
+float smokeSh(vec3 p){ return smokeOnly(p)*bodySh(p); }
+float sunS(vec3 p){ return sunVis(p)*smokeSh(p); }
+`;
+
+// 火の光と焦げ跡（uGrime の宣言より後ろに置く）
+export const FIRE = /* glsl */`
+uniform highp int uFlN, uBnN; uniform highp vec4 uFlP[6], uFlC[6], uBnP[24]; uniform highp float uBnK[24];
+vec3 fireLit(vec3 p, vec3 n, float w){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float r2=dot(d,d), b=uFlC[i].w, a=clamp(1.-r2/(uFlP[i].w*uFlP[i].w),0.,1.); s+=uFlC[i].rgb*max(0.,(dot(n,d)*inversesqrt(r2+1e-4)+w)/(1.+w))*a*a/(r2+b*b*.5+.3); } return s; }
+// 窓やぬれた面に映る火の玉。r = 映り込みの向き、ro = 面の粗さ
+vec3 fireSpec(vec3 p, vec3 r, float ro){ vec3 s=vec3(0.); for(int i=0;i<6;i++){ if(i>=uFlN) break; vec3 d=uFlP[i].xyz-p; float l=length(d)+1e-3, b=min(uFlC[i].w/l,1.2), w=b+ro*1.4, a=acos(clamp(dot(r,d/l),-1.,1.)), f=clamp(1.-l/(uFlP[i].w*2.),0.,1.); s+=uFlC[i].rgb/(3.1416*max(uFlC[i].w*uFlC[i].w,.1))*smoothstep(w*1.3,w*.45,a)*(b*b)/(w*w)*f; } return s; }
+// 焦げ（x）と、積もったほこり（y）
+vec2 burnt(vec3 p){ if(uBnN==0) return vec2(0.); vec2 q=p.xy+p.z*vec2(.83,.71); float g=(texture2D(uGrime,q/6.1).b-.5)*1.3+(texture2D(uGrime,q/1.7+.37).r-.5)*.9; vec2 s=vec2(0.); for(int i=0;i<24;i++){ if(i>=uBnN) break; float r=length(p-uBnP[i].xyz)/uBnP[i].w, k=uBnK[i]; if(k>0.) s.x=max(s.x,k*smoothstep(1.,.25,r+g*.45)); else s.y=max(s.y,-k*smoothstep(1.,.2,r+g*.35)); } return s; }
+`;
+
+// 芝の色。むらの地図（土・明るさ・枯れ具合）と伸び具合の地図から決める（Blender 版 kit/mats_x_turf.py と同じ色）
+export const LAWN = /* glsl */`
+uniform sampler2D uTurf, uGrs, uHt; uniform float uWin;
+vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTopBox.zw; vec3 f=texture2D(uTurf,t).rgb, r=texture2D(uGrs,t).rgb, a=texture2D(uGrime,mat2(.8,.6,-.6,.8)*p/13.).rgb, b=.5*(texture2D(uGrime,p/3.7).rgb+texture2D(uGrime,mat2(.8,.6,-.6,.8)*p/5.9+.31).rgb), c=.5*(texture2D(uGrime,mat2(.6,.8,-.8,.6)*p/.83).rgb+texture2D(uGrime,mat2(.96,.28,-.28,.96)*p/1.37+.57).rgb); float tone=f.g*2.-1., A=(a.b-.5)*.80, B=(b.b-.5)*.90, Cc=(c.b-.5)*1.35, dr=clamp(f.b+A*.20+B*.17+Cc*.10,0.,1.); tall=r.g; soil=f.r;
+ vec3 c0=vec3(.058,.120,.033), c1=vec3(.106,.168,.049), c2=vec3(.190,.198,.084), lu=vec3(.044,.100,.029), r0=vec3(.052,.096,.029), r1=vec3(.104,.142,.046); if(uWin>.5){ c0=vec3(.150,.128,.062); c1=vec3(.232,.186,.102); c2=vec3(.300,.245,.150); lu=vec3(.078,.104,.034); r0=vec3(.165,.135,.072); r1=vec3(.255,.208,.118); }
+ vec3 col=mix(c0,c1,smoothstep(.10,.48,dr)); col=mix(col,c2,smoothstep(.52,.98,dr)); col=mix(col,lu,.34*smoothstep(.56,.72,b.r+A*.12)); vec3 rc=mix(mix(r0,r1,smoothstep(.35,.65,b.b*.6+a.b*.4)),vec3(.215,.195,.105),dr*.55); col=mix(col,rc,tall*.82); col*=exp2(tone*.92+A*.26+B*.28+Cc*mix(.30,.62,tall)); col*=mix(vec3(.66,.69,.62),vec3(.92),uWin); vec3 ea=mix(vec3(.062,.048,.026),vec3(.118,.092,.050),smoothstep(.3,.7,c.b)); return mix(col,ea,smoothstep(.25,.75,soil+Cc*.5*step(.02,soil))); }
+`;
+
+export const HEAD = /* glsl */`
+uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
+uniform sampler2D uDyn; uniform mat4 uDynM; uniform float uDynOn;
+float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
+vec3 h32(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yxz+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+vec3 h33(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+vec2 topUV(vec2 p){ return (p-uTopBox.xy)/uTopBox.zw; }
+// 真上から見た面の高さと比べ、空が見えるか（雨・雪が当たるか）を返す
+float openSky(vec3 p){ vec2 t=topUV(p.xy); if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return 1.; vec2 e=vec2(.42)/uTopBox.zw; float h=min(texture2D(uTop,t).r,min(min(texture2D(uTop,t+vec2(e.x,0.)).r,texture2D(uTop,t-vec2(e.x,0.)).r),min(texture2D(uTop,t+vec2(0.,e.y)).r,texture2D(uTop,t-vec2(0.,e.y)).r))); return smoothstep(.65,.15,h-p.z); }
+// 雨の輪
+vec2 ripple(vec2 p, float t){ vec2 s=vec2(0.); for(int k=0;k<2;k++){ float c=k==0?.21:.13; vec2 q=p/c+vec2(.37,.11)*float(k), i=floor(q); vec3 r=h32(i+float(k)*17.); float a=fract(t*(k==0?1.55:2.3)+r.x); vec2 d=(fract(q)-.5-(r.yz-.5)*.4)*c; float l=length(d)+1e-5, w=l-a*c*.42; s+=d/l*cos(w*571.)*(1.-a)*smoothstep(.012,0.,abs(w))*.42; } return s; }
+`;
+
+// 飛ぶ塊: 頂点の番号 aP の行から、もとの位置 → 今の位置の行列を読む
+const PM = 'attribute float aP; uniform highp sampler2D uPc; mat4 pieceM(){ int k=int(aP+.5); return mat4(texelFetch(uPc,ivec2(0,k),0),texelFetch(uPc,ivec2(1,k),0),texelFetch(uPc,ivec2(2,k),0),texelFetch(uPc,ivec2(3,k),0)); }';
+const VERT = /* glsl */`
+#ifdef PIECE
+varying vec3 vRP, vRN; ${PM}
+#endif
+attribute vec2 aMat, aU, aL; uniform vec3 uUV; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns;
+`;
+
+export function uber(o = {}) {
+  const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: o.side ?? T.FrontSide, transparent: !!o.clear }); const L = { uUV: { value: o.uv || new T.Vector3(0, 0, 1) }, uLM: { value: o.lm || null }, uLMon: { value: o.lm ? 1 : 0 }, uFloor: { value: o.floor || new T.Vector4(0, 3.6, 3.6, 6) } };
+  m.defines = { ...(m.defines || {}) }; if (o.glass) m.defines.GLASS = 1; if (o.water) m.defines.WATER = 1; if (o.clear) m.defines.CLEAR = 1; if (o.net) { m.defines.NET = 1; m.alphaToCoverage = !U.uHard.value; } if (o.piece) m.defines.PIECE = 1; if (o.pic) { m.defines.PIC = 1; m.transparent = true; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; } m.userData.L = L; m.userData.o = o;
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U, L);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
+      .replace('#include <beginnormal_vertex>', '\n#ifdef PIECE\n mat4 pM=pieceM(); vec3 objectNormal=mat3(pM)*normal; vWN=objectNormal; vRN=normal;\n#else\n vec3 objectNormal=normal; { mat3 q=mat3(modelMatrix); vec3 sc=vec3(length(q[0]),length(q[1]),length(q[2]));\n#ifdef USE_INSTANCING\n mat3 im=mat3(instanceMatrix); vec3 si=vec3(length(im[0]),length(im[1]),length(im[2])); objectNormal=normal*si;\n vWN=normalize(im*(normal/max(si,1e-9)));\n#else\n objectNormal=normal*sc; vWN=normalize(q*(normal/max(sc,1e-9)));\n#endif\n }\n#endif\n')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vU=aU*uUV.z+uUV.xy; vL=aL; vMat=aMat.x; vRole=aMat.y; vIns=0.;\n{ vec4 w=vec4(position,1.);\n#ifdef USE_INSTANCING\n w=instanceMatrix*w; vIns=float(gl_InstanceID);\n#endif\n vWP=(modelMatrix*w).xyz; }\n#ifdef PIECE\n transformed=(pM*vec4(position,1.)).xyz; vWP=transformed; vRP=position;\n#endif\n');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD + SHADOW + FIRE + LAWN + '\n#ifdef PIECE\nvarying vec3 vRP, vRN;\n#endif\nuniform sampler2D uPics; uniform float uPicE; float gA=1.; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns; vec3 gB; float gR, gM, gOpen, gVis, gV0, gWet, gPd, gSn, gGr; uniform vec3 uSunD, uSunC; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflZ, uPoolZ, uWind; vec3 gE, gN, gL;\n')
+      .replace('#include <map_fragment>', SURF)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;')
+      .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=gE;')
+      .replace('#include <aomap_fragment>', AO)
+      .replace('#include <opaque_fragment>', '#ifdef PIC\n diffuseColor.a=gA;\n#endif\n#ifdef CLEAR\n diffuseColor.a=mix(max(.10,gA),1.,pow(1.-abs(dot(normal,normalize(vViewPosition))),4.));\n#endif\n#include <opaque_fragment>')
+      .replace('#include <fog_fragment>', '').replace('#include <tonemapping_fragment>', HAZE + '\n#include <tonemapping_fragment>');      // かすみは現像の前に足す（後に足すと、木より棟のほうがかすまない）
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace(/(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*;)/, '$1\n directLight.color*=farOnly(vWP+normalize(vWN)*.4)*smokeSh(vWP);'));
+  };
+  m.customProgramCacheKey = () => 'uber' + JSON.stringify(m.defines); return m;
+}
+
+export const HAZE = /* glsl */`{ float d=length(vViewPosition), T_=exp(-d*uHaze.w); gl_FragColor.rgb=mix(uHaze.rgb,gl_FragColor.rgb,T_); }`;
+
+const AO = /* glsl */`
+{ // 空からの光は、焼いた「空の見える量」で弱める。灯りは夜だけ足す
+  float v=min(gVis/gV0,1.2), w_=clamp(gVis,0.,1.); reflectedLight.indirectDiffuse*=v;      // gV0: さえぎる物が無いときに、その向きの面が受ける割合（縦の壁は約半分）。環境の絵の側で向きは計算ずみなので、割り戻してから掛ける
+  reflectedLight.indirectDiffuse+=vec3(.16,.15,.12)*uSunC*max(uSunD.z,0.)*(w_*(1.-w_)*1.4)*diffuseColor.rgb*RECIPROCAL_PI;      // 日なたの地面や壁からの照り返し（ひさしの下、通り抜けの中）
+  reflectedLight.indirectSpecular*=mix(min(1.,v*1.2),1.,gPd*.5); if(gGr>.5){ reflectedLight.indirectSpecular*=.12; reflectedLight.directSpecular*=.12; }
+#ifdef GLASS
+  { float c_=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),5.), F_=.11+.89*c_; reflectedLight.indirectSpecular*=F_/(.04+.96*c_); totalEmissiveRadiance*=1.-F_; }
+#endif
+#ifdef WATER
+  reflectedLight.indirectSpecular*=1.-step(.5,uReflOn)*step(uReflOn,1.5)*step(abs(vWP.z-uPoolZ),.3);
+#elif !defined(GLASS) && !defined(NET) && !defined(CLEAR)
+  if(uReflOn>1.5&&gWet>.02){ // ぬれた地面: 折り返した絵を、水たまりでははっきり、ぬれただけの所では縦ににじませて写す
+    float mh=smoothstep(.60,.15,abs(vWP.z-uReflZ))*smoothstep(.97,.995,normalize(vWN).z); if(mh>.002){ vec3 V=normalize(cameraPosition-vWP), nr=normalize(mix(normalize(vWN),gN,mix(.16,.75,gPd))); float ds=length(vViewPosition), c0=clamp(dot(nr,V),0.,1.), F=.02+.98*pow(1.-c0,5.), rg=1.-gPd, sp=mix(.0012,.030,rg)*min(1.,14./ds+.35); vec4 q=uReflM*vec4(vWP,1.); vec2 u0=q.xy/q.w+nr.xy*vec2(.35,.8)*.7*min(1.,9./ds+.1); vec3 rf=vec3(0.); float j=(h32(gl_FragCoord.xy).x-.5)*.8, ws=0.; for(int k=-5;k<=5;k++){ float a=(float(k)+j)*.6, w=exp(-a*a*.16); rf+=min(texture2D(uRefl,clamp(u0+vec2(a*sp*.10,a*sp),.001,.999)).rgb,vec3(6.))*w; ws+=w; } rf/=ws; if(gGr<.5) reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,rf*F*mix(1.,.62,rg)*min(1.,gWet*1.1),mh); } }
+#endif
+
+  if(uFlN>0){ vec3 Ng=(vec4(normal,0.)*viewMatrix).xyz, R_=reflect(normalize(vWP-cameraPosition),Ng); reflectedLight.directDiffuse+=fireLit(vWP,normalize(mix(normalize(vWN)*(gl_FrontFacing?1.:-1.),Ng,.7)),.12)*diffuseColor.rgb*RECIPROCAL_PI; float c_=clamp(abs(dot(Ng,normalize(cameraPosition-vWP))),0.,1.);
+#ifdef GLASS
+    totalEmissiveRadiance+=fireSpec(vWP,R_,.01)*(.11+.89*pow(1.-c_,5.));
+#else
+    float w_=max(gWet,gM); if(w_>.05) reflectedLight.directSpecular+=fireSpec(vWP,R_,mix(roughnessFactor*.5,.03,gPd))*mix(.02+.98*pow(1.-c_,5.),.6,gM)*w_;
+#endif
+  }
+  reflectedLight.indirectDiffuse+=gL*(uLMon>.5?max(uLamp,.7*smoothstep(.18,.03,gVis))*.6:uLamp*1.7)*diffuseColor.rgb; }      // 屋外の地面は、外灯の足元の明るさが見えるように強める
+`;
+
+const SURF = /* glsl */`
+{ int id=int(vMat+.5); vec4 a=texelFetch(uTab,ivec2(0,id),0), b=texelFetch(uTab,ivec2(1,id),0), c=texelFetch(uTab,ivec2(2,id),0), d=texelFetch(uTab,ivec2(3,id),0);
+  gB=a.rgb; gR=a.a; gM=b.x; gE=vec3(0.); gL=vec3(0.); vec3 N0=normalize(vWN); if(!gl_FrontFacing) N0=-N0; gN=N0;
+#ifdef PIECE
+  vec3 Np=normalize(vRN)*(gl_FrontFacing?1.:-1.), wp=vRP;
+#else
+  vec3 Np=N0, wp=vWP;
+#endif
+  gV0=.5+.5*N0.z+.18*(.5-.5*N0.z); float kind=floor(d.w), form=fract(d.w)>.3?1.:0.; float dist=length(vViewPosition);
+  // 光の地図: 棟は自分の地図、地面と置いた物は真上からの地図
+  vec4 lm;
+#ifndef PIECE
+  if(uLMon>.5) { lm=texture2D(uLM,vL); lm.rgb*=lm.rgb; } else
+#endif
+  { vec2 t=topUV(vWP.xy+N0.xy*.35); lm=(t.x<0.||t.y<0.||t.x>1.||t.y>1.)?vec4(0.,0.,0.,1.):texture2D(uGnd,t); lm.a=mix(.27+.73*lm.a,1.-(1.-lm.a)*(1.-lm.a)*.62,uWin*.75); if(N0.z<.5) lm.a*=gV0; if(uLamp>.5) lm.rgb=max(lm.rgb,vec3(.042*(1.-openSky(vWP)))); }
+  gVis=lm.a; gL=lm.rgb*lm.rgb*6.*vec3(1.131,.984,.769);      // 夜の灯りの地図は明るさだけ。色はここで付ける（外灯と室内の灯りの中ほどの、少し黄色い白）
+#ifdef CLEAR
+  gA=b.w;
+#endif
+#ifdef PIC
+  { vec4 t=texture2D(uPics,vU); if(t.a<.03) discard; gA=t.a; gB*=t.rgb; if(form>.5) gE+=t.rgb*mix(d.x,d.y,uLamp)*uPicE; }
+#endif
+  // 目地
+  vec2 uv=vU; vec2 fw=fwidth(uv)+1e-5; float var=0.;
+  if(kind==8.){ vec2 q=wp.xy-vec2(14.1,-7.1); float r=length(q), j=floor(r/c.y); uv=vec2(atan(q.y,q.x)*(j+.5)*c.y+h11(j)*c.x,r); fw=vec2(length(fwidth(wp.xy)))+1e-5; kind=0.; }
+  float eD=9.; if(kind==9.){ uv=uv.yx; fw=fw.yx; }
+  if(c.x>0.){ vec2 cell=c.xy, p=uv/cell; p.x+=c.w*mod(floor(p.y),2.); vec2 i=floor(p), q=(fract(p)-.5)*cell, e=cell*.5-abs(q), jw=c.z/cell, W_=max(fw/cell,1e-4), pa=p+jw*.5+W_*.5, pb=p+jw*.5-W_*.5, k=1.-clamp((floor(pa)+min(fract(pa)/jw,1.)-floor(pb)-min(fract(pb)/jw,1.))*jw/W_,0.,1.); float far=clamp(max(fw.x/cell.x,fw.y/cell.y)*2.2-.35,0.,1.), f=k.x*k.y; eD=min(e.x,e.y); vec3 r=h32(i); var=(r.x-.5)*2.*d.y*(1.-far); if(d.y>.15) var-=step(.93,r.z+texture2D(uGrime,wp.xy/6.1).b*.12)*.42*(1.-far);
+    gB*=mix(d.x,1.,f)*(1.+var); float ed=(1.-smoothstep(c.z*.5,c.z*.5+min(cell.x,cell.y)*.10,min(e.x,e.y)))*(1.-far)*clamp(.004/max(fw.x,fw.y),0.,1.); gB*=1.-ed*.12;
+    if(form>.5){ vec2 t=(fract(uv/vec2(.6,.45))-.5)*vec2(.6,.45); float l=length(t+(r.xy-.5)*.01), w=max(fw.x,fw.y); gB*=1.-.72*(1.-smoothstep(.012-w*.5,.015+w,l))*clamp(1.6-w/.012,0.,1.); }
+    vec2 g=sign(q)*(1.-smoothstep(c.z*.5,c.z*.5+.006,e))*(1.-far)*.35*step(d.x,.6)*clamp(.006/max(fw.x,fw.y),0.,1.); if(dist<30.){ vec3 dx=dFdx(vWP), dy=dFdy(vWP); vec2 ux=dFdx(uv), uy=dFdy(uv); float dt=ux.x*uy.y-ux.y*uy.x; if(abs(dt)>1e-12){ vec3 tu=(dx*uy.y-dy*ux.y)/dt, tv=(dy*ux.x-dx*uy.x)/dt; gN=normalize(gN+(normalize(tu)*g.x+normalize(tv)*g.y)*.6); } } }
+  // 細かい模様と、大きなむら
+  if(b.y>.5){ vec3 t=texture(uDet,vec3(uv/b.z,b.y)).rgb; float l=t.r*2.; vec3 t2=texture(uDet,vec3(uv/(b.z*5.3)+.37,b.y)).rgb; l=mix(l,l*t2.r*2.,.35); gB*=mix(1.,l,b.w); vec2 n=(t.gb*2.-1.)*b.w*1.1*smoothstep(40.,4.,dist); vec3 dx=dFdx(vWP), dy=dFdy(vWP); vec2 ux=dFdx(uv), uy=dFdy(uv); float dt=ux.x*uy.y-ux.y*uy.x; if(abs(dt)>1e-12&&dist<40.){ vec3 tu=normalize((dx*uy.y-dy*ux.y)/dt), tv=normalize((dy*ux.x-dx*uy.x)/dt); gN=normalize(gN+tu*n.x+tv*n.y); } }
+  vec3 g1=texture2D(uGrime,Np.z>.6?wp.xy/9.:vec2(uv.x/4.3,uv.y/9.)).rgb, g2=texture2D(uGrime,Np.z>.6?wp.xy/31.:uv/17.).rgb; float por=d.z;
+  gB*=mix(1.,(.90+.20*g1.b)*(.92+.16*g2.b),por*(kind==4.?.6:1.)*.8);
+  if(kind>8.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); float r=abs(vU.y), n3=texture2D(uGrime,wp.xy/1.9).b;
+    if(kind<9.5){ float am=.04+(g1.b-.5)*.10+(g2.b-.5)*.10+.36*smoothstep(.50,.86,r+(g1.b-.5)*.55), fr=clamp(max(fw.x/.93,fw.y/.30)*2.2-.35,0.,1.); gB=mix(gB,L_,mix(smoothstep(-.012,.02,am+(n3-.5)*.17-eD),clamp(am*5.,0.,1.)*.75,fr)); }
+    else gB=mix(L_,vec3(.153,.174,.110)*(.80+.40*n3),smoothstep(.64,.28,r+(g1.b-.5)*.45+(n3-.5)*.30)); }
+  gGr=kind==4.||kind==10.?1.:0.;
+  if(kind==4.){ if(b.y<5.5&&c.x==0.){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl)*mix(.72,1.,smoothstep(5.,24.,dist)); vec2 pq=N0.z<.5?vec2(dot(wp.xy,normalize(vec2(-N0.y,N0.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; float l=mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); gB=L_*mix(1.,l,.55*smoothstep(60.,6.,dist)); } else { float br=.42*smoothstep(.42,.66,g1.b*.55+g2.b*.50); br=mix(br,.70+.30*br,uWin); gB*=mix(vec3(1.),vec3(4.5,1.9,4.7),br); } }
+#ifdef NET
+  { vec2 q=abs(fract(uv/.05)-.5); float w=max(fw.x,fw.y)/.05; float f=1.-smoothstep(.42-w,.42+w,max(q.x,q.y)); if(uHard>.5){ if(w<.5?f>.5:h32(gl_FragCoord.xy).x>.18) discard; } else { diffuseColor.a=mix(1.-f,.19,smoothstep(.25,.6,w)); if(diffuseColor.a<.04) discard; } }
+#endif
+  gOpen=(uWet>0.||uSnow>0.)?openSky(vWP+vec3((g1.rg-.5)*.55+(g2.rg-.5)*.45,0.)):0.; gWet=0.; gPd=0.; gSn=0.;
+#ifdef GLASS
+  { // 窓: 反射する板の奥に、灯り・天井・壁・机のある部屋を計算で描く
+    vec3 n=N0; vec3 t=normalize(cross(vec3(0.,0.,1.),n)+vec3(1e-5,0.,0.)); vec3 v=normalize(wp-cameraPosition); vec3 r=vec3(dot(v,t),v.z,-dot(v,n)); r.z=max(r.z,.05); vec2 s=vec2(dot(wp,t),wp.z-uFloor.x); vec2 sz=uFloor.zy; vec2 id2=floor(s/sz); vec2 q=fract(s/sz)*sz; float D=uFloor.w; vec3 rn=h33(vec3(id2,floor(dot(wp,n)*.3))); vec3 iv=1./r; float tx=((r.x>0.?sz.x:0.)-q.x)*iv.x, ty=((r.y>0.?sz.y:0.)-q.y)*iv.y, tz=D*iv.z; float tm=min(tx,min(ty,tz)); vec3 h=vec3(q,0.)+r*tm; float lit=step(rn.x,.30+.33*uRoom*step(.5,uLamp)); vec3 wall=mix(vec3(.55,.54,.50),vec3(.42,.38,.33),rn.y); vec3 col; float gl=0.;
+    if(tm==ty){ if(r.y>0.){ col=vec3(.62); vec2 l=abs(vec2(mod(h.x,1.8)-.9,mod(h.z,2.4)-1.2)); gl=step(l.x,.16)*step(l.y,.62); } else { col=vec3(.17,.16,.15); vec2 l=abs(vec2(mod(h.x,1.6)-.8,mod(h.z,1.5)-.75)); } } else if(tm==tz){ col=wall; col*=mix(1.,.45,step(abs(h.x-sz.x*.5),.9)*step(h.y,2.1)); col*=1.-.35*step(1.,h.y)*step(h.y,2.2)*step(.5,rn.z)*step(1.2,abs(h.x-sz.x*.5)); } else col=wall*.86;
+    // 机と椅子の高さの帯
+    { float td=(.74-q.y)*iv.y; if(r.y<0.&&td>0.&&td<tm){ vec3 k=vec3(q,0.)+r*td; vec2 l=abs(vec2(mod(k.x+.3,2.1)-1.05,mod(k.z,1.7)-1.)); if(l.x<.78&&l.y<.24&&k.z>.6){ col=vec3(.50,.44,.36); tm=td; } } }
+    float dayl=exp(-(tm*r.z)*.42)*.55*gVis; float il=lit*mix(.35,.050*(.55+.9*rn.y),uLamp); vec3 warm=mix(vec3(1.,.93,.82),vec3(.88,.96,1.),step(.4,rn.z)); 
+    // ブラインド
+    float bl=step(.62,rn.z)*step(sz.y*(.25+.6*rn.y),q.y); vec3 blc=vec3(.62,.62,.58)*(.8+.2*sin(q.y*250.)*smoothstep(12.,3.,dist)); vec3 amb=uHaze.rgb; vec3 inn=col*(amb*dayl*2.2+warm*il*mix(.55,1.0,uLamp)*.30)+gl*lit*warm*mix(1.1,.26,uLamp)*.55; inn=mix(inn,blc*(amb*.32*gVis+warm*il*.12),bl);
+    gE+=inn*.88; gB=vec3(.012); gR=.03; gM=0.; gVis=mix(gVis,1.,.3); }
+#endif
+  if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):0.)); gB=vec3(.8); }
+  if(uWet>0.){ float up=smoothstep(.25,.8,N0.z); float side=(.12+.45*g1.r)*smoothstep(0.,.6,1.-abs(N0.z)); gWet=mix(side*.8,1.,up)*gOpen*uWet; float flat_=smoothstep(.985,.9985,N0.z); gPd=(kind==4.?0.:1.)*flat_*gOpen*smoothstep(.59-.22*uWet,.46-.22*uWet,g1.b*.6+g2.b*.4)*step(.2,uWet)*uWet; float dk=gWet*por; gB=mix(gB,gB*gB*1.15,.5*dk)*(1.-.28*dk); gR=mix(gR,.22,gWet*.75); gR=mix(gR,.02,gPd); gN=normalize(mix(gN,N0,max(gPd,gWet*.35))); gB*=1.-.45*gPd; if(uRain>0.&&dist<45.){ vec2 w=ripple(wp.xy,uTime)*gPd*uRain*smoothstep(45.,8.,dist); gN=normalize(gN+vec3(w,0.)); } }
+  if(uSnow>0.){ float e=(g1.r-.5)*.5+(g2.r-.5)*.4; gSn=smoothstep(.46,.70,Np.z+e*.30)*gOpen*smoothstep(0.,.25,uSnow-(.5-g2.b)*.35); gB=mix(gB,vec3(.86,.885,.92),gSn); gR=mix(gR,.62,gSn); gM*=1.-gSn; gE*=1.-gSn; vec2 k=(texture2D(uGrime,wp.xy/3.1).rg-texture2D(uGrime,wp.xy/3.1+.013).rg)*.30+(texture2D(uGrime,wp.xy/19.).rg-texture2D(uGrime,wp.xy/19.+.02).rg)*.45; gN=normalize(mix(gN,normalize(N0+vec3(k,0.)),gSn)); }
+#ifdef WATER
+  { float t=uTime; vec2 p=wp.xy; vec3 m1=texture2D(uGrime,p/27.+t*.0021).rgb, m2=texture2D(uGrime,p/61.-t*.0013).rgb; float wn=(.25+1.1*smoothstep(.25,.8,m1.b*.5+m2.b*.5))*(.55+.45*uWind); vec2 w=vec2(0.); float px_=max(length(dFdx(p)),length(dFdy(p))); for(int k=0;k<5;k++){ float a=float(k)*1.9+.6, f=2.3*pow(1.72,float(k)); vec2 d=vec2(cos(a),sin(a)); w+=d*cos(dot(p,d)*f+t*sqrt(9.8*f)*.55+float(k)*2.1+(m1.r-.5)*9.)*.0105*pow(.80,float(k))*clamp(1.5-f*px_*.5,0.,1.); } w*=wn; w*=mix(1.,.35,smoothstep(20.,120.,dist)); if(uRain>0.) w+=ripple(p,t)*uRain*.8*smoothstep(55.,8.,dist); gN=normalize(vec3(w,1.)); gB=mix(vec3(.0150,.0200,.0135),vec3(.0205,.0258,.0172),m2.b); gR=.04; gVis=max(gVis,.55);
+    if(uReflOn>.5&&uReflOn<1.5&&abs(wp.z-uPoolZ)<.3){ vec3 V=normalize(cameraPosition-wp); float c0=max(dot(gN,V),0.), F=.02+.98*pow(1.-c0,5.); vec4 q=uReflM*vec4(wp,1.); vec2 uvr=q.xy/q.w+gN.xy*vec2(1.,2.2)*.55*min(1.,12./dist+.25); vec3 rf=vec3(0.); for(int k=-2;k<=2;k++) rf+=texture2D(uRefl,clamp(uvr+vec2(0.,float(k)*.0035*wn),.001,.999)).rgb*.2; gE+=rf*F; } }
+#endif
+  { vec2 k=burnt(wp); if(k.y>0.) gB=mix(gB,vec3(.40,.37,.32)*(.8+.4*g1.b),k.y*(1.-gSn)*smoothstep(-.1,.7,N0.z)*.85); if(k.x>0.){ gB=mix(gB,vec3(.013,.012,.011),min(1.,k.x)*.95); gR=mix(gR,.93,k.x*.8); gM*=1.-k.x; gE*=1.-k.x; } }
+  diffuseColor.rgb=gB; }
+`;
+
+// 飛ぶ塊の影（影の地図に描くときの材質）
+export function pieceDepth() {
+  const m = new T.MeshDepthMaterial({ side: T.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.uPc = U.uPc; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + PM).replace('#include <begin_vertex>', 'vec3 transformed=(pieceM()*vec4(position,1.)).xyz;'); }; m.customProgramCacheKey = () => 'pieceDepth'; return m;
+}

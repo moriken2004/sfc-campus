@@ -1,0 +1,184 @@
+// 地図を歩く・飛ぶ・壊す: 操作とカメラ、季節と天気と時刻、1 コマの流れ（順番は docs/FX_WEB.md）
+import * as T from '../lib/three.module.min.js';
+import { loadMap } from './map.js';
+import { Eye } from './eye.js'; import { CMP } from './uber.js';
+const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
+const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
+// 葉の縁は透明度で塗る点の数を決める。透明度つきの描画面だと、縁からページの地の色がのぞく
+const cx = $('#c').getContext('webgl2', { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+const R = new T.WebGLRenderer({ canvas: $('#c'), context: cx, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+  R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
+// Blender 版と同じ見え方にする: AgX に、対比をやや強めた現像
+T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c=AgXToneMapping(color); c=clamp(c,0.,1.); vec3 g=pow(c,vec3(1./2.2)); g=mix(g,g*g*(3.-2.*g),.42); float l=dot(g,vec3(.2126,.7152,.0722)); g=mix(vec3(l),g,1.10); g+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.; return pow(clamp(g,0.,1.),vec3(2.2)); }');
+T.Object3D.DEFAULT_UP.set(0, 0, 1); const S = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .12, 80000); cam.up.set(0, 0, 1);
+// 軽い画質では、大きい絵を半分の大きさのもの（data/…/s/。tools/web_small.py）に替えて読む
+if (quality === 'low') { const L = new Set(await fetch('./data/small.json').then(r => r.ok ? r.json() : []).catch(() => [])); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }
+const map = await loadMap(R, S, { quality, only: Q.get('only')?.split(','), onProgress: (a, n) => { $('#bar i').style.width = Math.min(100, a / Math.max(n, 1.05e7) * 100) + '%'; } });
+window.map = map; window.S = S; window.cam = cam; window.R = R; window.T = T;
+// ?direct = 直接描く
+let post = null; if (!Q.has('direct')) try { const { Post } = await import('./fx/post.js'); post = window.post = new Post(R, { quality }); } catch (e) { console.info('現像の段を使わず、直接描く: ' + e.message); }
+// down = 爆風で倒れている残りの秒
+const keys = {}, P = { p: new T.Vector3(20.4, -10.6, -1.5), v: new T.Vector3(), yaw: Math.PI, pitch: 0, on: false, fly: false, third: true, r: .32, h: 1.72, step: 0, down: 0 }; window.P = P;
+const st = { season: Q.get('season') || 'summer', weather: Q.get('weather') || 'clear', hour: +(Q.get('hour') || 10.5) };
+
+// ── 体。写実の体（avatar/）を後から読み、それまでと、読めないときは、カプセルと箱の人形
+const doll = new T.Group(); { const M = c => new T.MeshStandardMaterial({ color: c, roughness: .7 }), add = (g, m, x, y, z, p = doll) => { const o = new T.Mesh(g, m); o.position.set(x, y, z);
+  o.castShadow = true; p.add(o); return o; }; const suit = M(0x2b3440), skin = M(0xc9a184), red = M(0xc03a2b); const cap = (r, l) => { const g = new T.CapsuleGeometry(r, l, 4, 12); g.rotateX(Math.PI / 2);
+  return g; }; add(cap(.17, .34), suit, 0, 0, 1.18); add(new T.SphereGeometry(.12, 20, 14), skin, 0, 0, 1.62); add(new T.BoxGeometry(.13, .26, .34), red, -.19, 0, 1.24);
+  doll.limb = [[0, .10, .92, .075, .72], [0, -.10, .92, .075, .72], [0, .24, 1.40, .052, .50], [0, -.24, 1.40, .052, .50]].map(([x, y, z, r, l]) => { const g = new T.Group(); g.position.set(x, y, z);
+  add(cap(r, l), suit, 0, 0, -l / 2 - r * .4, g); doll.add(g); return g; }); doll.rotation.order = 'ZYX'; S.add(doll); }
+doll.knock = d => { doll.kd = Math.cos(Math.atan2(d[1], d[0]) - doll.rotation.z) > 0 ? 1 : -1; doll.kt = 0; };
+doll.update = dt => {
+  doll.position.copy(P.p); const v = Math.hypot(P.v.x, P.v.y); if (v > .2 && !P.down) { const w = Math.atan2(P.v.y, P.v.x); let d = w - doll.rotation.z; d = Math.atan2(Math.sin(d), Math.cos(d));
+    doll.rotation.z += d * Math.min(1, dt * 10); } P.step += v * dt * (v > 4 ? 1.9 : 2.7); const am = Math.min(.95, v * .20) * (P.on ? 1 : .4);
+    doll.limb.forEach((g, i) => { g.rotation.y = Math.sin(P.step * 1 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * am * (i > 1 ? .8 : 1); });
+  const k = P.down ? Math.min(1, (doll.kt = (doll.kt || 0) + dt) / .4) * Math.min(1, P.down / .9) : 0; doll.rotation.y = 1.5 * k * (doll.kd || 1); doll.position.z += .16 * k;
+};
+let av = doll, loading = false;
+  const body = async () => { loading = true; try { const { Avatar } = await import('./avatar/avatar.js'), a = await Avatar.load(S, map, { quality, who: Q.get('who') || 'm', base: './data/' });
+  doll.visible = false; av = window.avatar = a; } catch (e) { console.info('人形のまま動かす: ' + e.message); } loading = false; };
+
+// ── 操作
+const fly = () => { P.fly = !P.fly; P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
+addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep = keys[e.code]; keys[e.code] = 1; if (rep) return; if (e.code === 'KeyF') fly();
+  if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'Space') e.preventDefault(); hot(e.code); }); addEventListener('keyup', e => { keys[e.code] = 0; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+const cv = R.domElement; let drag = 0, tap = null, nolock = !cv.requestPointerLock; const turn = (dx, dy) => { P.yaw -= dx * .0024; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * .0024));
+  }, ndc = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
+cv.addEventListener('pointerdown', e => {
+  const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); return; }                                     // 視点をつかんでいる間のクリックで発動
+  // 指では、たたいた所へ。マウスも、演出を選んであれば、押した所へ発動し、引くと見回す（選んでいなければ、視点をつかむ）。光線は押さえたまま動かすとなぞる
+  const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    if (kind === 'beam') setTimeout(() => { if (tap === q) { tap = null; press(...ndc(e)); } }, 200); }
+  // 視点をつかむ要求のあとに呼ぶと InvalidStateError になり、続きが飛ぶ
+  drag = e.pointerId; cv._x = e.clientX; cv._y = e.clientY; if (at) cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && performance.now() - tap.t < 400) { press(...ndc(e));
+  if (kind === 'beam') setTimeout(release, 800); else release(); } tap = null; }); cv.addEventListener('pointercancel', () => { drag = 0; tap = null; release(); });
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== cv) release(); side(); });
+cv.addEventListener('pointermove', e => { let dx = 0, dy = 0; if (document.pointerLockElement === cv) { dx = e.movementX; dy = e.movementY; } else if (drag === e.pointerId) { dx = e.clientX - cv._x;
+  dy = e.clientY - cv._y; cv._x = e.clientX; cv._y = e.clientY; if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 9) tap = null; if (hold) { hold.at = ndc(e); return; } } turn(dx, dy); });
+const pad = $('#pad'); let pv = [0, 0];
+  if (pad) { const mv = e => { const b = pad.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 2 - 1, y = (e.clientY - b.top) / b.height * 2 - 1, l = Math.max(1, Math.hypot(x, y));
+  pv = [x / l, -y / l]; pad.firstElementChild.style.transform = `translate(${pv[0] * 34}px,${-pv[1] * 34}px)`; }; pad.addEventListener('pointerdown', e => { pad.setPointerCapture(e.pointerId); mv(e); });
+  pad.addEventListener('pointermove', e => { if (pad.hasPointerCapture(e.pointerId)) mv(e); }); pad.addEventListener('pointerup', () => { pv = [0, 0]; pad.firstElementChild.style.transform = ''; });
+  // 飛んでいる間の「上へ」は、押している間だけ上がる
+  const J = $('#jump'), up = () => { keys.Space = 0; }; J.addEventListener('pointerdown', () => { keys.Space = 1; if (!P.fly) setTimeout(up, 120); }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) J.addEventListener(k, () => P.fly && up());
+  $('#fly').addEventListener('click', () => fly()); $('#view').addEventListener('click', () => { P.third = !P.third; }); }
+
+// ── 人の動き
+const C2 = p => map.col.floor(p.x, p.y, p.z + .5, 200);
+export function step(dt) {
+  const go = P.down > 0 ? 0 : 1; if (!go) P.down = Math.max(0, P.down - dt);
+  const f = ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + pv[1]) * go, s = ((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + pv[0]) * go, run = keys.ShiftLeft || keys.ShiftRight || Math.hypot(...pv) > .92,
+    c = Math.cos(P.yaw), n = Math.sin(P.yaw), l = Math.max(1, Math.hypot(f, s)); let wx = (c * f + n * s) / l, wy = (n * f - c * s) / l;
+  if (P.fly) { const k = (run ? 42 : 14) * dt, u = Math.sin(P.pitch) * f; P.p.x += wx * k * Math.cos(P.pitch); P.p.y += wy * k * Math.cos(P.pitch); P.p.z += (u + (keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0)) * k;
+    return; }
+  const sp = run ? 6.4 : 2.6, a = go ? P.on ? 14 : 3 : P.on ? 4.5 : .15; P.v.x += (wx * sp - P.v.x) * Math.min(1, a * dt); P.v.y += (wy * sp - P.v.y) * Math.min(1, a * dt); P.v.z -= (go ? 12.5 : 9.8) * dt;
+    if (keys.Space && P.on && go) { P.v.z = 5.0; P.on = false; }
+  const sub = Math.max(1, Math.ceil(P.v.length() * dt / .12)), h = dt / sub, C = map.col; for (let i = 0; i < sub; i++) {
+    const x0 = P.p.x, y0 = P.p.y, z0 = P.p.z + P.v.z * h; let ok = false;
+    for (const w of [P.r, .2, .08]) {                       // 狭いくぼみで両側から押されて壁の向こうへ出そうなときは、体を細くしてやり直す
+      P.p.set(x0 + P.v.x * h, y0 + P.v.y * h, z0); C.keep(P.p, P.r); let top = false;
+      for (const k of [.62, 1.05, P.h - P.r]) { const q = new T.Vector3(P.p.x, P.p.y, z0 + k), b = q.clone(); if (C.push(q, w, z0 + .40, z0 + P.h)) { P.p.x += q.x - b.x; P.p.y += q.y - b.y;
+        if (k > 1.2 && q.z < b.z - .002) top = true; } }
+      const dx = P.p.x - x0, dy = P.p.y - y0, l = Math.hypot(dx, dy); ok = true;
+        if (l > 1e-4) for (const k of [.75, 1.3]) { const t = C.ray({ x: x0, y: y0, z: z0 + k }, { x: dx / l, y: dy / l, z: 1e-6 }, l + .02); if (t && !t.tree && Math.abs(t.n[2]) < .5) { ok = false; break; } }
+      if (ok) { if (top) P.v.z = Math.min(P.v.z, 0); break; }
+    }
+    if (!ok) { P.p.x = x0; P.p.y = y0; P.v.x *= .2; P.v.y *= .2; }
+    let g = null; for (const [ox, oy] of [[0, 0], [.17, 0], [-.17, 0], [0, .17], [0, -.17]]) { const q = C.floor(P.p.x + ox, P.p.y + oy, z0 + .46, 4); if (q && (!g || q.z > g.z)) g = q; }
+      if (g && P.v.z <= .01 && P.p.z <= g.z + (P.on ? .34 : .02)) { P.p.z += (g.z - P.p.z) * (P.p.z < g.z ? Math.min(1, h * 18 + .12) : 1); if (P.p.z < g.z - .5) P.p.z = g.z; P.v.z = 0; P.on = true;
+      } else P.on = false;
+  }
+  // 足の下に床が無くなったら、最後に立っていた所へ戻す
+  if (P.on) { P.air = 0; if ((P.t = (P.t || 0) + dt) > .5) { P.t = 0; (P.ok2 ||= P.p.clone()).copy(P.ok ||= P.p.clone()); P.ok.copy(P.p);
+    } } else if ((P.air = (P.air || 0) + dt) > 1.2 && (P.p.z < -45 || !C2(P.p))) { P.p.copy(P.ok2 || { x: 8, y: -12, z: 0 }); P.v.set(0, 0, 0); P.air = 0; }
+}
+
+// ── カメラ。揺れ（show.shake）は、向きを決めたあとに足す
+const view = new T.Vector3(), eye = new T.Vector3();
+export function look(dt) {
+  view.set(Math.cos(P.pitch) * Math.cos(P.yaw), Math.cos(P.pitch) * Math.sin(P.yaw), Math.sin(P.pitch)); eye.copy(P.p); eye.z += P.fly ? 0 : 1.60; const on = P.third && !P.fly;
+    if (on) { const o = new T.Vector3(eye.x + Math.sin(P.yaw) * .35, eye.y - Math.cos(P.yaw) * .35, eye.z + .12), b = view.clone().negate(), h = map.col.ray(o, b, 3.6);
+    cam.position.copy(o).addScaledVector(b, Math.max(.25, (h ? h.t : 3.6) - .18)); } else cam.position.copy(eye); cam.lookAt(cam.position.x + view.x, cam.position.y + view.y, cam.position.z + view.z);
+  const k = show?.shake; if (k?.on) { cam.position.x += k.p[0]; cam.position.y += k.p[1]; cam.position.z += k.p[2]; cam.rotateX(k.r[0]); cam.rotateY(k.r[1]); cam.rotateZ(k.r[2]); } cam.updateMatrixWorld();
+  av.visible = on && !loading; if (on) av.update(dt, P, cam);
+}
+
+// ── 壊す: 種類を選び、狙って押す。部品（fx/）は、初めて選んだときに読み込む
+let show = null, kind = '', mode = 'implode', hold = null, getting = null; const bar = $('#fx');
+const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const { Show } = await import('./fx/show.js');
+  show = window.show = await Show.create({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);
+  side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = null; console.error(e); throw e; });
+// 当たり判定の木は幹だけなので、葉の茂った所（卵形とみなす）に当たるかを別に調べる
+const crown = (o, d, m) => {
+  const V = map.veg, I = V?.I; if (!I) return null; const hh = d.x * d.x + d.y * d.y; let b = m, r = null; for (let i = 0; i < V.M; i++) {
+    const k = i * 8, x = I[k] - o.x, y = I[k + 1] - o.y, v = V.V[I[k + 6]]; if (!v || I[k + 5] <= 0) continue; const A = v.real[1] * I[k + 4] * .85, c = x * d.y - y * d.x;
+      if (c * c > A * A * hh || x * d.x + y * d.y < -A) continue; const H = v.real[0] * I[k + 5], z0 = v.cb * I[k + 5] * .8, C = (H - z0) / 2, w = A / C, z = (I[k + 2] + z0 + C - o.z) * w, dz = d.z * w,
+      a = hh + dz * dz, e = x * d.x + y * d.y + z * dz, q = e * e - a * (x * x + y * y + z * z - A * A); if (q <= 0) continue;
+    const s = Math.sqrt(q), t = (e - s) / a + Math.min(1.2, s / a * .6); if (t > 1 && t < b) { b = t; r = { t, n: [0, 0, 1], i: -1, tree: true }; }
+  } return r;
+};
+// 画面の (x, y)（-1〜1。まん中が 0）から見た先。leaf = 木の葉にも当てる
+const aim = (x = 0, y = 0, leaf = false) => { const o = cam.position, d = x || y ? new T.Vector3(x, y, .5).unproject(cam).sub(o).normalize() : view.clone(), g = map.col.ray(o, d, 900),
+  h = leaf && crown(o, d, g ? g.t : 900) || g;
+  return { o: o.toArray(), d: d.toArray(), t: h ? h.t : 0, n: h ? h.n : [0, 0, 1], i: h ? h.i : -1, tree: !!h?.tree, sky: !h, p: o.clone().addScaledVector(d, h ? h.t : 90).toArray() }; };
+const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) return; show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold;
+  await ready(); show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
+  }, release = () => { if (hold) { hold.run?.stop?.(); hold = null; } };
+const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; else if (k === kind && kind === 'collapse') mode = { implode: 'topple', topple: 'quake', quake: 'implode' }[mode]; else kind = k === kind ? '' : k;
+  if (kind) ready().then(s => s.sound?.wake?.()).catch(() => { }); side(); };
+const side = () => { $$('[data-fx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.fx === kind)); $$('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
+  $('#mode').hidden = kind !== 'collapse'; $('#side').hidden = !kind && !show?.any; $('#dot').hidden = !kind || document.pointerLockElement !== cv; cv.style.cursor = kind ? 'crosshair' : '';
+  $$('[data-s]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === (show ? show.speed : 1))); $('#snd').classList.toggle('off', !!show?.sound?.mute);
+  $('#keys').textContent = kind ? 'クリック 発動　ドラッグ 見回す　Q 遅く　P 止める　T もう一度　R 戻す' : 'WASD 移動　Shift 走る　Space 跳ぶ　V 視点　F 飛ぶ　1–7 壊す'; };
+const speed = v => ready().then(s => { s.speed = v; side(); }).catch(() => { }), KS = [1, .5, .25, .1]; let last = 1;
+const hot = c => { const m = /^(?:Digit|Numpad)([1-7])$/.exec(c); if (m) pick($$('[data-fx]')[m[1] - 1].dataset.fx); if (!show) return; if (c === 'KeyQ') speed(KS[(KS.indexOf(show.speed) + 1) % 4]);
+  if (c === 'KeyP') { if (show.speed) last = show.speed; speed(show.speed ? 0 : last); } if (c === 'KeyT') show.again(); if (c === 'KeyR') show.reset(); if (c === 'KeyM') $('#snd').click(); };
+$$('[data-fx]').forEach(b => b.addEventListener('click', () => { pick(b.dataset.fx); b.blur(); })); $$('[data-m]').forEach(b => b.addEventListener('click', () => { pick(kind, b.dataset.m); b.blur(); }));
+  $$('[data-s]').forEach(b => b.addEventListener('click', () => { speed(+b.dataset.s); b.blur(); }));
+$('#again').addEventListener('click', e => { show?.again(); e.currentTarget.blur(); }); $('#undo').addEventListener('click', e => { show?.reset(); e.currentTarget.blur(); });
+  $('#snd').addEventListener('click', e => { if (show?.sound) show.sound.mute = !show.sound.mute; e.currentTarget.blur(); side(); });
+// 録画: 画面（と音）を、そのまま動画のファイルに保存する
+let rec = null; $('#rec').addEventListener('click', e => {
+  const b = e.currentTarget; b.blur(); if (rec) { rec.stop(); return; } const s = cv.captureStream(60), a = show?.sound?.stream?.(); a?.getAudioTracks().forEach(t => s.addTrack(t));
+    const ty = ['video/mp4;codecs=avc1.640034,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported(t)), L = []; if (!ty) return;
+  rec = new MediaRecorder(s, { mimeType: ty, videoBitsPerSecond: 28e6 }); rec.ondataavailable = q => { if (q.data.size) L.push(q.data); };
+    rec.onstop = () => { const l = document.createElement('a'), d = new Date(), z = v => String(v).padStart(2, '0'); l.href = URL.createObjectURL(new Blob(L, { type: ty.split(';')[0] }));
+    l.download = `SFC_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${/mp4/.test(ty) ? 'mp4' : 'webm'}`; l.click();
+    setTimeout(() => URL.revokeObjectURL(l.href), 6e4); s.getVideoTracks().forEach(t => t.stop()); rec = null; b.setAttribute('aria-pressed', false); }; rec.start(500); b.setAttribute('aria-pressed', true);
+});
+
+// ── 季節・天気・時刻
+function size() { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', size); size();
+async function apply() { await map.set(st); $$('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(st[b.dataset.k]) === b.dataset.v)); $('#hour').value = st.hour;
+  $('#ht').textContent = `${Math.floor(st.hour)}:${String(Math.round(st.hour % 1 * 60)).padStart(2, '0')}`; $('#sky').textContent = [$('[data-k=season][aria-pressed=true]')?.textContent, $('[data-k=weather][aria-pressed=true]')?.textContent, $('#ht').textContent].join('　'); }
+  $('#sky').addEventListener('click', e => e.currentTarget.setAttribute('aria-expanded', $('#ui').classList.toggle('on')));
+$$('[data-k]').forEach(b => b.addEventListener('click', () => { st[b.dataset.k] = b.dataset.v; if (st.season === 'summer' && st.weather === 'snow') st.weather = 'clear'; apply(); b.blur(); }));
+  $('#hour').addEventListener('input', e => { st.hour = +e.target.value; clearTimeout(window._h); window._h = setTimeout(apply, 60); });
+// 演出の板は、始めは畳んでおく
+const open = v => { $('#kind').hidden = $('#shut').hidden = !v; $('#open').hidden = v; $('#open').setAttribute('aria-expanded', v); if (!v && kind) { kind = ''; side(); } }; $('#open').addEventListener('click', () => open(true)); $('#shut').addEventListener('click', () => open(false)); if (Q.has('fx') || Q.has('shot')) open(true);
+await apply(); side();
+// 始めの画面: 読み終わったら「はじめる」を出す
+{ const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); } }
+  Object.assign(window, { apply, st, step, look, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: ready });
+if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').map(Number)); P.fly = true; P.p.set(...e); const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; P.yaw = Math.atan2(d[1], d[0]);
+  P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
+
+// ── 1 コマ: 時間の速さ → 人とカメラ → 剛体・煙・草木 → 影の地図 → 描く
+const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
+$('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
+const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); return s; };
+// 閃光の間は、目の慣れの計測を休む
+const draw = (dt, s) => { map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
+  } else R.render(S, cam); if (!(post?.glare > .04)) eyeA.after(dt); };
+// 間に合わないときだけ画面の細かさを落とし、軽くなったら戻す。録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
+const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 0; const pace = ms => { if (ms > 1000 || rec) return; ma += ((ms > 250 ? 60 : ms) - ma) * .06; rest -= ms; if (rest > 0) return;
+  const f = ma > 36 && fine > .5 ? fine * .8 : fine < 1 && ma < 21 ? Math.min(1, fine * 1.25) : fine; if (f === fine) return; fine = f; rest = 900; ma = 28;
+  R.setPixelRatio(PR * fine); };
+let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); t0 = now; draw(dt, sim(dt));
+  if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
+window.sim1 = sim; window.draw1 = draw; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
+  if (!Q.has('shot') && !Q.has('doll') || Q.has('who')) body();
