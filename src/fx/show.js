@@ -58,7 +58,7 @@ export class Show {
     for (const e of L) {
       if (G !== this.gen) return; const g = [e].flat(), a = g.map(o => [o.visible, o.frustumCulled, o.count]), q = R.getRenderTarget(); w.children = [sun, ...g];
         for (const o of g) { o.visible = true; o.frustumCulled = false; if (o.count === 0) o.count = 1; } sun.shadow.needsUpdate = true;
-      try { R.setRenderTarget(t); R.compile(w, this.cam); R.render(w, this.cam); this.mirror(w, this.cam); /* compile を先に通すのは、影を描く段階では明かりがまだ数えられておらず、明かり 0 個用の計算プログラムを余分に作るため */ } catch (e) {
+      try { R.setRenderTarget(t); R.compile(w, this.cam); R.render(w, this.cam); if (!this.low) this.mirror(w, this.cam); /* compile を先に通すのは、影を描く段階では明かりがまだ数えられておらず、明かり 0 個用の計算プログラムを余分に作るため */ } catch (e) {
         this.oops('試し描き', e); } finally { R.setRenderTarget(q); g.forEach((o, i) => { o.visible = a[i][0]; o.frustumCulled = a[i][1]; if (o.isInstancedMesh) o.count = a[i][2]; }); w.children = [];
         sun.shadow.needsUpdate = true; } await nap(30);
     }
@@ -84,21 +84,27 @@ export class Show {
       } } { const q = this.flora?.around?.(e, 160, 1)[0]; if (q) this.do('flora', 'slot', map.veg.I[q[1] * 8 + 6] | 0); } T_('場所');
     const bk = new T.Vector3(); cam.getWorldDirection(bk); const z = b ? b.p : mad([e[0] - bk.x * 14, e[1] - bk.y * 14, e[2]], up, -1), n = b ? b.n : up, X = () => ({ seed: 7, power: .1, mode: '', mat: 'conc', k: i => rng(217 + i * 977), rec: {} }),
       Z = this.rt0 ||= new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType }), quiet = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : () => ({ move() {}, power() {}, stop() {} }) });
+    // 待つ間は、試しに出した物を隠しておく（画面は、ふだんどおり描かれ続ける）
+    const off = [], veil = v => { post.hold = v; if (v) scene.traverse(o => { if (o.visible && /^fx_/.test(o.name)) { o.visible = false; off.push(o); } }); else { off.forEach(o => { o.visible = true; }); off.length = 0; } }, wait = async t => { veil(true); await nap(t); veil(false); };
     const go = async (N, draw) => {
       this.sound = quiet; this.burst(z, n, .2, X(), { wall: !!b, person: 0, fires: 2, trails: 2, glass: 26 }); if (b) this.do('glass', 'hit', { p: z, n, r: .8, v: 3, seed: 1 });
         const S = ['beam', 'shell', 'meteor'].map(kind => this.streak?.ray({ a: mad(mad(z, up, 3), n, 1), b: mad(z, n, 1), r: .05, kind })), m = this.streak?.melt({ w: .1 }), g = this.floor(mad(z, n, 2), 30),
         y = g ? [z[0] + n[0] * 2, z[1] + n[1] * 2, g.z] : z; for (const q of [0, .2, .4]) m?.to(mad(y, [1, 0, 0], q), up, .1);
       this.do('streak', 'crack', { p: y, n: up, ray: (o, d, q) => map.col.ray(o, d, q), size: 1, seed: 1, w: .01 }); for (let i = 0; i < N; i++) { this.cam = c2; this.update(1 / 60, 1 / 60); this.cam = cam;
-        post.flash.set(0, 0, 0); if (draw.includes(i)) { map.sky.sun.shadow.needsUpdate = true; post.render(scene, c2, 1 / 60); post.render(scene, cam, 1 / 60); if (i > 2) this.mirror(scene, c2); this.pin(); }
-        if (i % 3 === 0) await nap(); } for (const q of S) q?.stop();
+        post.flash.set(0, 0, 0); if (draw.includes(i)) { map.sky.sun.shadow.needsUpdate = true; post.render(scene, c2, 1 / 60); post.render(scene, cam, 1 / 60); if (i > 2 && !this.low) this.mirror(scene, c2); this.pin(); }
+        if (i % 3 === 0) await wait(); } for (const q of S) q?.stop();
     }, s0 = this.shake.on, end = () => { this.reset(); this.shake.on = s0; this.t = 0; this.last = null; post.flash.set(0, 0, 0); };
     try {
       this.hot = true; c2.position.set(...mad(mad(z, n, 10), up, 1.5)); c2.lookAt(...z); c2.updateMatrixWorld(); await go(26, []); T_('用意');
-        await Promise.all([this.prep(scene), this.prep(scene, scene, Z), this.prep(post.fx, null, Z), this.prep(post.fine, null, Z), this.prep(post.warp, null, Z)]); this.pin(); T_('計算プログラム'); end();
+        { const L = [this.prep(scene), ...(this.low ? [] : [this.prep(scene, scene, Z)]), this.prep(post.fx, null, Z), this.prep(post.fine, null, Z), this.prep(post.warp, null, Z)]; veil(true); try { await Promise.all(L); } finally { veil(false); } } this.pin(); T_('計算プログラム'); end();
+        // ふだん画面に出ている物も、煙と重ねるときは別の描画面に描くので、GPU の組み立てが材質ごとにもう 1 回要る。まとめて行うと数秒止まるので、少しずつ済ませておく
+        if (!post.S) { this.renderer.getDrawingBufferSize(post.sz); post.alloc(post.sz.x, post.sz.y); }      // 軽い画質では、初めの演出まで描画面が無い
+        { const M = new Set(), L = []; scene.traverseVisible(o => { if (!o.isMesh || /^fx_/.test(o.name)) return; const k = [o.material].flat().map(m => m.uuid).join() + (o.isInstancedMesh ? 'i' : '') + (o.isSkinnedMesh ? 's' : '') + o.castShadow + Object.keys(o.geometry.attributes); if (!M.has(k)) { M.add(k); L.push(o); } });
+          for (let i = 0; i < L.length; i += 2) { await this.touch([L.slice(i, i + 2)]); } } T_('ふだんの物');
         await nap(); await go(26, [0, 2, 5, 11, 25]); end(); T_('描く');
       { const L = []; scene.traverse(o => { if (o.isInstancedMesh && /^fx_/.test(o.name)) L.push(o); }); for (const e of this.flora?.S || []) if (e) L.push(e.w.o, e.c0.o, e.c1.o);
         if (this.collapse?.seed) L.push(this.collapse.seed); await this.touch([L]); } T_('並べる物');
-    } finally { this.hot = false; this.cam = cam; this.sound = snd; } map.update(0, cam); map.sky.sun.shadow.needsUpdate = true; post.render(scene, cam, 1 / 60); T_('最後'); tw.部屋 = b ? b.made : -1;
+    } finally { veil(false); this.hot = false; this.cam = cam; this.sound = snd; } map.update(0, cam); map.sky.sun.shadow.needsUpdate = true; post.render(scene, cam, 1 / 60); T_('最後'); tw.部屋 = b ? b.made : -1;
     (async () => { for (let R = 60; R <= 330; R += 30) { await nap(40); this.do('glass', 'near', e, R); } })();      // 離れた棟の窓の一覧も、手のあいたときに作っておく（大きな爆発で、まとめて作ると 0.5 秒止まる）
   }
   // 部品を呼ぶ。無ければ何もしない。誤りは 1 度だけ知らせて、演出は続ける
@@ -125,7 +131,7 @@ export class Show {
     while (this.Q.length && this.Q[0][0] <= t) { const [, f] = this.Q.shift(); try { f(); } catch (e) { this.oops('台本', e); } }
     if (s > 0) { const L = this.run; this.run = []; const K = L.filter(r => { r.a += s; try { return !r.f(s, r.a); } catch (e) { this.oops('続き', e); return false; } }); this.run = K.concat(this.run); }
       this.dustN = Math.max(0, this.dustN - s * 46);
-    if (this.phys?.moving !== false) this.do('phys', 'step', s); this.do('collapse', 'update', s); this.do('glass', 'update', s); this.do('rooms', 'update', s, this.cam); this.do('flora', 'update', s, this.cam);
+    if (this.phys?.moving !== false) this.do('phys', 'step', s); this.do('collapse', 'update', s); this.do('glass', 'update', s); this.do('rooms', 'update', s, this.cam); if (this.any && !this.hot) this.do('rooms', 'under', this.P); this.do('flora', 'update', s, this.cam);
       this.marks(s); this.do('smoke', 'update', s, this.cam, this.map); this.do('sparks', 'update', s, this.cam, this.map); this.do('shock', 'update', s, this.cam); this.do('streak', 'update', s); this.do('halo', 'update', this.cam, this.smoke, this.hot); this.sway();
       this.do('sound', 'update', s, this.cam, this._v ? this.k : 0);
   }
@@ -521,7 +527,7 @@ export class Show {
       const I = this.collapse.plan(k), G = this.gen; if (!I) { this.onwait?.(false); return; }
         const J = this.collapse.J?.get?.(k), dir = X.mode === 'topple' ? this.lean({ ...q, c: I.c || q.c }, f, I.top, I.base) : f;
       while (J?.gen && G === this.gen) { this.do('collapse', 'update', 0); await nap(); } if (J?.O?.length && this.renderer.compile) { this.rt0 ||= new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
-        await Promise.all(J.O.flatMap(o => [this.prep(o), this.prep(o, this.scene, this.rt0)])); this.pin(); await this.touch(J.O); } if (G !== this.gen) return;
+        await Promise.all(J.O.flatMap(o => [this.prep(o), ...(this.low ? [] : [this.prep(o, this.scene, this.rt0)])])); this.pin(); await this.touch(J.O); } if (G !== this.gen) return;
       (this.cw ||= new Map()).set(k, { X, q, I, dir, r: X.k(9), G }); this.do('collapse', 'start', { name: k, mode: X.mode, dir, seed: X.seed });
     });
   }

@@ -552,7 +552,25 @@ export class Rooms {
     for (const [k, c] of this.done) { const p = c.F.X(c.m, 1); if (!in_(p[0], p[1])) continue; for (const it of c.items) { if (it.body) { this.phys?.free(it.body); it.body = null; } this.kit.hide(it);
     if (it.lamp) { it.lamp.on = false; it.lamp.bad = 0; } } this.done.delete(k); if (c.real) this.inside.close(c.real); } this.swing = this.swing.filter(s => { if (!in_(s.o.x, s.o.y)) return true; this.kit.hide(s.it); return false; });
     this.zone = this.zone.filter(z => !in_(z.c[0], z.c[1])); this.kit.flush(); this.light(); }
+  // 壊した棟の中を歩く人の足元: 部屋を作っていない所は床も天井も無い空洞なので、下に何も無い所にだけ、その階の床と天井を継ぎ足す（まわり 7 m。吹き抜けや階段の穴は、下に床があるので埋まらない。壊した床の穴もふさがない）
+  under(P, now = false) {
+    if (!P || P.fly || (P.on && !now && (this.uk = (this.uk || 0) + 1) % 10)) return 0; const { x: px, y: py, z: pz } = P.p, pr = this.part(px, py, pz + .5), C = this.map.col; if (!pr?.fl || this.gone?.some(b => px > b[0] && px < b[2] && py > b[1] && py < b[3])) return 0;
+    let k = 0; while (k + 1 < pr.fl.length && pr.fl[k + 1] <= pz + .5) k++; const z0 = pr.fl[k], z1 = pr.fl[k + 1] ?? pr.rf, a = (pr.a || 0) * PI / 180, ca = cos(a), sa = sin(a), h = pr.R ? [pr.R, pr.R] : pr.h, S = 1.2,
+      F = { t: [ca, sa, 0], b: [-sa, ca, 0], n: [sa, -ca, 0], w: 0, X: (u, v) => [pr.c[0] + ca * u - sa * v, pr.c[1] + sa * u + ca * v] }, dx = px - pr.c[0], dy = py - pr.c[1], u0 = dx * ca + dy * sa, v0 = -dx * sa + dy * ca,
+      T_ = this.tile ||= new Set(), id = (i, j, q = k) => `${pr.name}|${pr.c}|${q}|${i}|${j}`, i0 = floor(u0 / S), j0 = floor(v0 / S), Q = [[i0, j0]], see = new Set([i0 + ',' + j0]), g = new Geo(), M = this.cut.mat('conc_in'), dn = z0 - pr.fl[0] + 6; let D = null, n = 0;
+    // 壊された床か（もとの三角形が、ここにあった）
+    const was = (x, y) => { if (!D) { D = []; for (const f of C.dead.values()) { if (abs(f[2] - z0) > .7 || abs(f[0] - px) > 60 || abs(f[1] - py) > 60) continue; const A = (f[3] - f[0]) * (f[7] - f[1]) - (f[6] - f[0]) * (f[4] - f[1]); if (abs(A) > 1e-4 && abs(f[5] - f[2]) + abs(f[8] - f[2]) < .5) D.push([f, A]); } }
+      return D.some(([f, A]) => { const b = ((x - f[0]) * (f[7] - f[1]) - (f[6] - f[0]) * (y - f[1])) / A, c = ((f[3] - f[0]) * (y - f[1]) - (x - f[0]) * (f[4] - f[1])) / A; return b >= 0 && c >= 0 && b + c <= 1; }); };
+    while (Q.length) { const [i, j] = Q.shift(), u = (i + .5) * S, v = (j + .5) * S, ua = max(i * S, -h[0]), ub = min((i + 1) * S, h[0]), va = max(j * S, -h[1]), vb = min((j + 1) * S, h[1]), [x, y] = F.X((ua + ub) / 2, (va + vb) / 2);
+      if (ub - ua < .1 || vb - va < .1 || (pr.R && hypot(u, v) > pr.R - .2) || (pr.court && x > pr.court[0] && x < pr.court[2] && y > pr.court[1] && y < pr.court[3])) continue;
+      if (!T_.has(id(i, j)) && !C.floor(x, y, z0 + .9, dn) && this.roofed(x, y, z0 + 1.2, 40)) { const d = was(x, y); if (!d || k === 0) { const z = z0 - (d ? .9 : .01); g.box(F, ua, va, z - .2, ub, vb, z, M, 'LRFK'); T_.add(id(i, j)); n++; } }
+      if (!T_.has(id(i, j) + '^') && T_.has(id(i, j))) { T_.add(id(i, j) + '^'); if (!this.vert(x, y, z0 + 1.2, 1, z1 - z0 - .9)) { g.box(F, ua, va, z1 - .21, ub, vb, z1 - .01, M, 'LRFK'); T_.add(id(i, j, k + 1)); } }
+      for (const [a_, b_] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const e = i + a_, f = j + b_, q = e + ',' + f; if (see.has(q) || hypot((e + .5) * S - u0, (f + .5) * S - v0) > 7) continue; const w = this.far([x, y, z0 + 1.3], [F.t[0] * a_ + F.b[0] * b_, F.t[1] * a_ + F.b[1] * b_, 0], S); if (w.hit && !w.room) continue; see.add(q); Q.push([e, f]); } }
+    if (!g.size) return 0; this.H.push(this.cut.add({ pos: g.pos, nor: g.nor, uv: g.uv, mat: g.mat, idx: g.idx }, { tag: 'room' }));
+    // その階の明るさ（空の光が届かない室内として塗る）
+    const zk = pr.name + pr.c + k; if (!this.soft.some(z => z.vk === zk)) { const c = F.X(0, -h[1]), uc = c[0] * ca + c[1] * sa; this.soft.push({ vk: zk, F, z0: z0 - .3, z1, a: uc - h[0], b: uc + h[0], f: 0, d: 2 * h[1], w: .30, top: false, c: [c[0], c[1], z0 + 1.5], R: 0, s: { k, z0, z1 }, ch: pr.ch || 2.7, open: true, real: { b: pr.name, mix: true }, y: .5 }); this.light(); }
+    return n; }
   building(name) { const [k, i] = name.split('#'), L = this.bldg[k] || []; return (i === undefined ? L.filter(p => !p.only && !p.each) : L.slice(+i, +i + 1)).map(p => ({ ...p })); }
   reset() { for (const h of this.H) this.cut.remove(h); this.H = []; for (const c of this.done.values()) for (const it of c.items) if (it.body) this.phys?.free(it.body); this.kit.clear();
-    this.done.clear(); this.lamps = []; this.swing = []; this.zone = []; this.soft = []; this.gone = null; this.inside?.reset(); this.mix = null; this.glow.count = 0; this.glow.visible = false; this.fly?.reset(); if (U.uRmN) U.uRmN.value = 0; }
+    this.done.clear(); this.lamps = []; this.swing = []; this.zone = []; this.soft = []; this.gone = null; this.tile = null; this.inside?.reset(); this.mix = null; this.glow.count = 0; this.glow.visible = false; this.fly?.reset(); if (U.uRmN) U.uRmN.value = 0; }
 }

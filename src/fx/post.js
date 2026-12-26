@@ -123,8 +123,9 @@ export class Post {
   free() { for (const k of ['S', 'H', 'F', 'W', 'G']) if (this[k]) { this[k].depthTexture?.dispose(); this[k].dispose(); this[k] = null; } this.B?.forEach(b => b.dispose()); this.B = null; }
   pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); this.r.render(this.qs, this.qc); }
   busy(s) { return s.children.some(o => o.visible && (o.children.length > 0 || !o.geometry || ((o.geometry.instanceCount ?? 1) > 0 && (o.count ?? 1) > 0))); }
+  hold = false;      // 撃つ前の下ごしらえの間（show.js の warm）。試しに出した煙や火を、ふだんのコマには描かない
   render(scene, cam, dt = 1 / 60) {
-    const R = this.r, u = this.u, fl = this.flash, X = Math.max(R.toneMappingExposure, 1e-6), fx = this.busy(this.fx), fi = this.busy(this.fine), wa = this.busy(this.warp), f0 = this.fl0;
+    const R = this.r, u = this.u, fl = this.flash, X = Math.max(R.toneMappingExposure, 1e-6), fx = !this.hold && this.busy(this.fx), fi = !this.hold && this.busy(this.fine), wa = !this.hold && this.busy(this.warp), f0 = this.fl0;
     // 閃光は、描く前に、たった分だけ弱める（このコマで書き込まれたばかりの値は、1/60 秒を超えた分だけ）。わずかに小さくして覚えておくので、毎コマ同じ値を書き込む使い方（光線など）でもちらつかない
     const q = Math.exp(-(fl.equals(f0) ? dt : Math.max(0, dt - 1 / 60)) / this.flashT), g = this.glare, k = g > 0 ? Math.max(0, (g + .12) * q - .12) / g : 0;
     f0.copy(fl.set(fl.x * k, fl.y * k ** 1.12, fl.z * k ** 1.3).multiplyScalar(.9999)); const fs = this.glare > 1e-3;      // 弱まるほど、少しだけ赤みが残る

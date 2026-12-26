@@ -110,6 +110,12 @@ export function look(dt) {
   av.visible = on && !loading; if (on) av.update(dt, P, cam);
 }
 
+// 頁の拡大を止める（iPhone は viewport の指定だけでは止まらない）。ボタンの連打は touch-action で止め、それ以外の所の 2 度たたきはここで止める。それでも拡大されたら、指を離したときに等倍へ戻す
+{ const no = e => { if (e.cancelable) e.preventDefault(); }, o = { passive: false }; let at = 0; for (const k of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(k, no, o);
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) no(e); }, o);
+  document.addEventListener('touchend', e => { const n = e.timeStamp; if (n - at < 400 && !e.target.closest?.('button,a,summary,input')) no(e); at = n; if (!e.touches.length) back(); }, o);
+  const m = $('meta[name=viewport]'), v = m.content, V = window.visualViewport; let w = 0; const back = () => { if (w || !V || V.scale < 1.01) return; w = 1; m.content = v.replace('maximum-scale=1', 'minimum-scale=1,maximum-scale=1.001'); scrollTo(0, 0); setTimeout(() => { m.content = v; w = 0; }, 60); };
+  V?.addEventListener('resize', () => setTimeout(back, 350)); }
 // ── 壊す: 種類を選び、狙って押す。部品（fx/）は、初めて選んだときに読み込む
 let show = null, kind = '', mode = 'implode', hold = null, getting = null; const bar = $('#fx');
 const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const { Show } = await import('./fx/show.js');
@@ -128,8 +134,9 @@ const crown = (o, d, m) => {
 const aim = (x = 0, y = 0, leaf = false) => { const o = cam.position, d = x || y ? new T.Vector3(x, y, .5).unproject(cam).sub(o).normalize() : view.clone(), g = map.col.ray(o, d, 900),
   h = leaf && crown(o, d, g ? g.t : 900) || g;
   return { o: o.toArray(), d: d.toArray(), t: h ? h.t : 0, n: h ? h.n : [0, 0, 1], i: h ? h.i : -1, tree: !!h?.tree, sky: !h, p: o.clone().addScaledVector(d, h ? h.t : 90).toArray() }; };
-const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) return; show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold;
-  await ready(); boom = 7000; show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
+let early = 0;      // 用意ができる前のタップの数。撃つのは最後の 1 回だけ
+const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) return; show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold, z = show ? 0 : ++early;
+  await ready(); if (z && z !== early) return; boom = 7000; show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
   }, release = () => { if (hold) { hold.run?.stop?.(); hold = null; } };
 const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; else if (k === kind && kind === 'collapse') mode = { implode: 'topple', topple: 'quake', quake: 'implode' }[mode]; else kind = k === kind ? '' : k;
   if (kind) ready().then(s => s.sound?.wake?.()).catch(() => { }); side(); };
@@ -192,7 +199,8 @@ const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.
   const set = (f, w) => { paceWas = w ? [fine, ma] : null; fine = f; rest = 1200; R.setPixelRatio(PR * fine); };
   if (paceWas) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
   if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
-let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); t0 = now; draw(dt, sim(dt));
+let warmT = 3; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at') || loading || $('#load') || (warmT -= real) > 0) return; ready().catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
+let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; draw(dt, sim(dt));
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
 window.sim1 = sim; window.draw1 = draw; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
   if (!Q.has('shot') && !Q.has('doll') || Q.has('who')) body();
