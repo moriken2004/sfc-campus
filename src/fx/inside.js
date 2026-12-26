@@ -68,17 +68,21 @@ export class Inside {
           const c = lo.map((v, e) => (v + hi[e]) / 2), h = lo.map((v, e) => (hi[e] - v) / 2); if (hypot(...h) < .05) continue; G.push({ P, N, V, M, I, c, h, a: 0 }); } }
       const items = on.items.filter(i => i.live && !i.body); if (G.length) { const w = new Moving(this.map, z.id + '_s', G); r.W.push(w); G.forEach((g, i) => items.push(this.item(g, i, w, 'wall'))); } if (own) r.W.push(own); this.close(z, true);
       for (const it of items) { let b = null, bd = 1e9; const [x, y, zz] = it.m.elements.slice(12, 15), lo = zz - it.t.h[2]; for (const P of S) { const dz = lo - P.C[2]; if (dz < -.75) continue; const dx = x - P.C[0], dy = y - P.C[1], u = max(0, abs(dx * P.e1[0] + dy * P.e1[1]) - P.H[0]), v = max(0, abs(dx * P.e2[0] + dy * P.e2[1]) - P.H[1]), d = dz + 3 * (u + v); if (d < bd) { bd = d; b = P; } }
-        const q = fr(it.row * .618 + x * .37), s = b && b.S[floor(q * b.S.length)]; r.L.push({ it, P: b, s, m0: it.m.clone(), q, st: b ? 0 : 1, v: [0, 0, 0], w: [(q - .5) * 3, (fr(q * 7) - .5) * 3, (fr(q * 13) - .5) * 2], p: new T.Vector3(x, y, zz), wait: q * .5 }); } }
+        const q = fr(it.row * .618 + x * .37), s = b && b.S[floor(q * b.S.length)]; r.L.push({ it, P: b, s, m0: it.m.clone(), q, st: b ? 0 : 1, v: [0, 0, 0], w: [(q - .5) * 3, (fr(q * 7) - .5) * 3, (fr(q * 13) - .5) * 2], p: new T.Vector3(x, y, zz), wait: q * .5, up: fr(q * 17.3) < (it.t.k === 'inside' ? .6 : .12), nx: q * .4 }); } }
     for (const z of Z) z.dead = true; this.rides.push(r); return r;
   }
   step(dt) {
-    if (dt <= 0) return; for (const r of this.rides) { const { j, fall } = r, R = j.R; if (!R || !j.go) continue; for (const e of r.L) { const it = e.it; if (e.st === 2) continue;
+    if (dt <= 0) return; for (const r of this.rides) { const { j, fall } = r, R = j.R; if (!R || !j.go) continue; for (const e of r.L) { const it = e.it;
+      // 止まったあとも、下のがれきが動けば、いっしょに下がる
+      if (e.st === 2) { if (e.up && j.w && (e.nx -= dt) < 0) { e.nx = .35; const g = fall.surf(j, e.p.x, e.p.y, e.p.z + 6) + e.hh * .8; if (g < e.p.z - .15 || g > e.p.z + .3 && (e.rs = (e.rs || 0) + 1) < 14) { /* 上に板がかぶさったら、土ぼこりのあるうちは出直す */ e.st = 1; e.g = undefined; e.v = [0, 0, 0]; e.w = [0, 0, 0]; e.n = 2; } } continue; }
       if (e.st === 0) { const P = e.P, o = e.s.row * 16; const dead = R[o] === 0 && R[o + 1] === 0 && R[o + 2] === 0; if (P.st === 1 && !P.mv && !P.b && !dead) continue;
         if (dead || P.tl !== undefined && (e.wait -= dt) < 0) { e.st = 1; const k = j.go.mode === 'quake' ? .3 : 1; e.v = [e.v[0] * .5 + (e.q - .5) * 4 * k, e.v[1] * .5 + (fr(e.q * 11) - .5) * 4 * k, max(-4, e.v[2] * .3) + 2 * k * fr(e.q * 5)]; it.m.decompose(_p, _q, _s); e.p.copy(_p); e.r = _q.clone(); continue; }
-        _m.fromArray(R, o); it.m.multiplyMatrices(_m, e.m0); const a = it.m.elements; for (let i = 0; i < 3; i++) { const v = (a[12 + i] - e.p.getComponent(i)) / dt; e.v[i] = min(12, max(-14, v)); } e.p.set(a[12], a[13], a[14]); it.own.set(it); if (P.st >= 3) { if ((e.fix = (e.fix || 0) + 1) > 3) e.st = 2; } continue; }
+        _m.fromArray(R, o); it.m.multiplyMatrices(_m, e.m0); const a = it.m.elements; for (let i = 0; i < 3; i++) { const v = (a[12 + i] - e.p.getComponent(i)) / dt; e.v[i] = min(12, max(-14, v)); } e.p.set(a[12], a[13], a[14]); it.own.set(it); if (P.st >= 3) { if ((e.fix = (e.fix || 0) + 1) > 3) { e.st = e.up && j.w ? 1 : 2; if (e.st === 1) e.v = [0, 0, 0]; } } continue; }
       // 板から離れたあと
       if (!e.r) { it.m.decompose(_p, _q, _s); e.r = _q.clone(); e.p.copy(_p); } e.v[2] -= 9.81 * dt; e.p.x += e.v[0] * dt; e.p.y += e.v[1] * dt; e.p.z += e.v[2] * dt; const w = hypot(...e.w); if (w > .01) { _q2.setFromAxisAngle(_v.set(e.w[0] / w, e.w[1] / w, e.w[2] / w), w * dt); e.r.premultiply(_q2); }
-      it.m.compose(e.p, e.r, _1); const a = it.m.elements, h = abs(a[2]) * it.t.h[0] + abs(a[6]) * it.t.h[1] + abs(a[10]) * it.t.h[2], g = fall.heap(j, e.p.x, e.p.y) + h * .8; if (e.p.z < g) { if (e.n > 1 || e.v[2] > -1.5) { e.p.z = max(g, e.p.z - .05); e.st = 2; } else { e.n = (e.n || 0) + 1; e.p.z = g; e.v = [e.v[0] * .5, e.v[1] * .5, -e.v[2] * .22]; e.w = e.w.map(v => v * .6); } it.m.setPosition(e.p); } it.own.set(it); } }
+      it.m.compose(e.p, e.r, _1); const a = it.m.elements, h = abs(a[2]) * it.t.h[0] + abs(a[6]) * it.t.h[1] + abs(a[10]) * it.t.h[2], far = e.up && j.w; if (e.g === undefined || (e.gt = (e.gt || 0) + 1) % 4 === 0) e.g = far ? fall.surf(j, e.p.x, e.p.y, max(e.p.z, fall.heap(j, e.p.x, e.p.y)) + 9) : fall.heap(j, e.p.x, e.p.y); e.hh = h; const g = e.g + h * .8;
+      // 一部の家具は、土ぼこりの中を板のすき間から押し出されて、がれきの上に出る（全部を山の中に埋めると、何の棟だったかがわからない）
+      if (far && e.p.z < g - .3) { e.p.z += 9 * dt; e.v = [e.v[0] * .9, e.v[1] * .9, 0]; it.m.setPosition(e.p); it.own.set(it); continue; } if (e.p.z < g) { if (e.n > 1 || e.v[2] > -1.5) { e.p.z = max(g, e.p.z - .05); e.st = 2; } else { e.n = (e.n || 0) + 1; e.p.z = g; e.v = [e.v[0] * .5, e.v[1] * .5, -e.v[2] * .22]; e.w = e.w.map(v => v * .6); } it.m.setPosition(e.p); } it.own.set(it); } }
   }
 }
 const fr = x => x - floor(x);

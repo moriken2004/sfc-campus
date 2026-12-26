@@ -125,7 +125,7 @@ const TONE = { top: 'fi_top_w', leg: 'of_steel', panel: 'fi_grayl', wood: 'fi_ma
 
 // 同じ形の家具を 1 回の描画にまとめる
 class Kit {
-  constructor(map, cut) { this.map = map; this.cut = cut; this.T = new Map(); this.mat = uber({ uv: new T.Vector3(0, 0, 1) }); this.dirty = new Set(); }
+  constructor(map, cut) { this.map = map; this.cut = cut; this.T = new Map(); this.mat = uber({ uv: new T.Vector3(0, 0, 1), room: true }); this.dirty = new Set(); }
   type(k) {
     let t = this.T.get(k); if (t) return t; const [b, v = 1] = k.split('#'), g = new Geo(), mass = KIT[b](g, s => this.cut.mat(TONE[s] || s), rng(v * 71 + b.length)), geo = g.mesh();
       geo.computeBoundingBox(); const B = geo.boundingBox, c = B.getCenter(new T.Vector3()), h = B.getSize(new T.Vector3()).multiplyScalar(.5); geo.translate(-c.x, -c.y, -c.z);
@@ -244,7 +244,7 @@ export class Rooms {
     const b = [-nh[0], -nh[1], 0], t = [-nh[1], nh[0], 0], w = p[0] * nh[0] + p[1] * nh[1] + (flat ? 0 : 4),
       F = { t, b, w, n: nh, X: (u, v) => [t[0] * u + b[0] * (v - w), t[1] * u + b[1] * (v - w)] }, up = p[0] * t[0] + p[1] * t[1];
     // 本物の室内がある所では、それを置く。区画が mix（家具の足りない食堂・図書館）なら、計算の部屋も続けて作り、空いている所だけを補う
-    let mix = null; if (this.inside) { const I = this.inside, S = new Set(), Lz = flat ? [p[2], p[2] - r * .7, p[2] + r * .7] : [p[2] - .8, p[2] - 2, p[2] - 3.5];
+    let mix = null; if (this.inside) { const I = this.inside, S = new Set(), Lz = flat ? [p[2], p[2] - r * .7, p[2] + r * .7] : [p[2] - .8, p[2] - 2, p[2] - 3.5, p[2] - 5];
       for (const d of flat ? [.7, 1.3, 2.2, 3.4] : [0]) for (const z of Lz) { const q = I.find(p[0] - nh[0] * d, p[1] - nh[1] * d, z); if (q) S.add(q); }
       if (S.size) { let made = 0, real = false; for (const q of S) { made += this.real(q, F, up, p, r, flat); if (q.mix) mix = q; else real = true; } if (real) { this.light(); return { made, levels: [...S].map(q => q.z[0]), ms: performance.now() - t0, real: true }; } } } this.mix = mix;
     // 壁の厚み: 中が 1 m より広く空く所まで進む
@@ -273,6 +273,9 @@ export class Rooms {
     if (g.size) { const h = this.cut.add({ pos: g.pos, nor: g.nor, uv: g.uv, mat: g.mat, idx: g.idx }, { tag: 'room' }); this.H.push(h); } this.kit.flush(); this.light(); out.ms = performance.now() - t0; return out;
   }
 
+  // 穴の奥（屋根なら下）が本物の室内か。その区画を返す
+  realAt(p, n) { const I = this.inside; if (!I || this.gone?.some(b => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3])) return null; const f = abs(n[2]) < .6; if (!f && n[2] < 0) return null;
+    for (const d of f ? [.3, .7, 1.3, 2.2, 3.4] : [.8, 2, 3.5, 5]) { const z = f ? I.find(p[0] - n[0] * d, p[1] - n[1] * d, p[2]) : I.find(p[0], p[1], p[2] - d); if (z && !z.dead) return z; } return null; }
   // 本物の室内の 1 区画を置き、家具を爆風の相手（cell）にする。穴ごとに、光の入る範囲も足す
   real(z, F, up, p, r, flat = true) {
     const nw = !z.on, on = this.inside.open(z), key = 'inside:' + z.id, C = F.X(up, 0), dx = z.c[0] - C[0], dy = z.c[1] - C[1], cu = dx * F.t[0] + dy * F.t[1], cv = dx * F.b[0] + dy * F.b[1],
@@ -458,15 +461,16 @@ export class Rooms {
   light() {
     if (!U.uRmN) return; const Zs = this.soft.length ? [...this.zone, ...this.soft] : this.zone, eye = U.uEye.value, n = min(8, Zs.length),
       L = Zs.length > 8 ? [...Zs].sort((p, q) => hypot(p.c[0] - eye.x, p.c[1] - eye.y, p.c[2] - eye.z) - hypot(q.c[0] - eye.x, q.c[1] - eye.y, q.c[2] - eye.z)).slice(0, 8) : Zs; U.uRmN.value = n;
-    for (let i = 0; i < n; i++) { const z = L[i], u0 = z.c[0] * z.F.t[0] + z.c[1] * z.F.t[1]; U.uRmC.value[i].set(z.c[0], z.c[1], z.c[2], z.R); U.uRmA.value[i].set(z.F.b[0], z.F.b[1], z.z0, z.z1);
-      U.uRmB.value[i].set(z.a - u0, z.b - u0, z.d, z.w); let k = 0, m = 0;
+    const lo = [1e6, 1e6, 1e6], hi = [-1e6, -1e6, -1e6]; for (let i = 0; i < n; i++) { const z = L[i], u0 = z.c[0] * z.F.t[0] + z.c[1] * z.F.t[1]; U.uRmC.value[i].set(z.c[0], z.c[1], z.c[2], z.R); U.uRmA.value[i].set(z.F.b[0], z.F.b[1], z.z0, z.z1);
+      U.uRmB.value[i].set(z.a - u0, z.b - u0, z.d, z.real && !z.real.mix ? -z.w : z.w); let k = 0, m = 0; for (let e = 0; e < 3; e++) { const t = e < 2 ? z.F.t[e] : 0, b = e < 2 ? z.F.b[e] : 0, c = z.c[e]; /* 部屋を囲む箱（外の壁の手前 2.5 m まで）*/ for (const u of [z.a - u0, z.b - u0]) for (const v of [-2.6, z.d]) { const x = e < 2 ? c + t * u + b * v : 0; lo[e] = min(lo[e], e < 2 ? x : z.z0 - 2.6); hi[e] = max(hi[e], e < 2 ? x : z.z1); } }
       for (const c of this.done.values()) if (c.s.z0 === z.s.z0 && c.F === z.F && c.m > z.a && c.m < z.b) for (const l of c.lamps) { k += l.k * (.55 + .9 * c.rn[1]); m++; }
       const y = z.real ? z.y * (U.uLamp.value > .5 ? 1.1 : 2.6) : m ? k / m : 0, d = U.uLamp.value > .5 ? .013 : .05; /* 部屋ごとの明るさの違い（.55〜1.45）は、窓の中の部屋の計算と同じ */ U.uRmL.value[i].set(d * y, d * .95 * y, d * .86 * y, z.open ? -z.ch : z.ch); }
+    U.uRmLo?.value.set(...lo); U.uRmHi?.value.set(...hi);
   }
   // 爆発: 家具を飛ばし、紙を舞わせ、灯りを壊す。p = 壁の点、n = 外向き。out = 外へ吹き出す割合
   blast({ p, n = [0, 0, 1], r = 4, power = 1, seed = 1, out = .45 }) {
     p = V3(p); n = V3(n); const q = rng(seed * 131 + 7), ph = this.phys, B = [], R = r * 1.9 + 1.2, c = [p[0] - n[0] * .4, p[1] - n[1] * .4, p[2] - n[2] * .4]; this.fly ||= new Fly(this.map);
-      for (const z of [...this.zone, ...this.soft]) { const d = hypot(z.c[0] - p[0], z.c[1] - p[1]); if (z.real && d < 14) z.bad = max(z.bad || 0, min(.75, r * .16)); if (d < 9 && !z.top && p[2] > z.z0 - r && p[2] < z.z1 + r) { z.R = max(z.R, r * .9); z.c = [p[0], p[1], clamp(p[2], z.z0 + .8, z.z1 - .8)]; } }
+      for (const z of [...this.zone, ...this.soft]) { const d = hypot(z.c[0] - p[0], z.c[1] - p[1]); if (z.real && d < 14) z.bad = max(z.bad || 0, min(U.uLamp.value > .5 ? .75 : .45, r * .16)); /* 昼は、壊れた灯りの分を、割れた窓から入る空の光が補う */ if (d < 9 && !z.top && p[2] > z.z0 - r && p[2] < z.z1 + r) { z.R = max(z.R, r * .9); z.c = [p[0], p[1], clamp(p[2], z.z0 + .8, z.z1 - .8)]; } }
     for (const cell of this.done.values()) {
       for (const it of cell.items) { if (!it.live || it.body) continue; const x = it.m.elements, d = hypot(x[12] - c[0], x[13] - c[1], x[14] - c[2]); if (d < R) B.push([d, it]); } }
     B.sort((a, b) => a[0] - b[0]); let nb = 0, np = 0;

@@ -166,9 +166,9 @@ export class Show {
 
   // ── 塊が強く当たった所: 音と、小さな土ぼこり
   hit(h) { const e = h.m * h.v * h.v; this.sound.rubble({ p: h.p, m: h.m, v: h.v, mat: h.mat }); const ca = this.calm || 1; if (e < 25 || this.dustN > 26 * ca) return; const D = this.hd ||= [];
-    while (D.length && this.t - D[0][1] > .5) D.shift(); if (D.some(q => dist(q[0], h.p) < 1.6)) return; D.push([h.p, this.t]); this.dustN += 1; const r = cl(.16 + Math.cbrt(e) * .055, .2, 1.5);
-    this.puff({ kind: 'puff', p: mad(h.p, [0, 0, r * .4]), r, t: 1.1 + r * 1.5, v: [0, 0, .5], out: .8, rise: .25, n: r > .6 ? 2 : 1, spread: r * .5, grow: 1.4, col: DUST[h.mat] || DUST.conc,
-    dens: cl(.22 + r * .22, 0, .6) * ca }); if (e > 4e4) this.jolt(h.p, cl(e / 6e5, .04, .5), .6); }
+    while (D.length && this.t - D[0][1] > .5) D.shift(); if (D.some(q => dist(q[0], h.p) < 1.6)) return; D.push([h.p, this.t]); this.dustN += 1; const r = cl(.16 + Math.cbrt(e) * .055, .2, 1.5), kr = this.clr && this.t - this.clr[1] < 9 && dist(h.p, this.clr[0]) < 13 ? .42 : 1;      // 本物の室内が見える穴のまわりでは、土ぼこりを薄くする
+    this.puff({ kind: 'puff', p: mad(h.p, [0, 0, r * .4]), r, t: (1.1 + r * 1.5) * (kr < 1 ? .75 : 1), v: [0, 0, .5], out: .8, rise: .25, n: r > .6 ? 2 : 1, spread: r * .5, grow: 1.4, col: DUST[h.mat] || DUST.conc,
+    dens: cl(.22 + r * .22, 0, .6) * ca * kr }); if (e > 4e4) this.jolt(h.p, cl(e / 6e5, .04, .5), .6); }
   // 部品から届く、煙と音の頼み
   // 崩れる棟のほこり: 粉の色を日なたの雲より暗く黄みがかった灰色にし、丸い綿に見えないよう、散らして薄くする
   puffs(o) { for (const q of Array.isArray(o) ? o : [o]) { const c = q.col;
@@ -258,9 +258,13 @@ export class Show {
   }
 
   // ── 壁や地面を割って、塊を飛ばす。jet = 塊を押し出す向きの割合（1 = 面の外へ、-1 = 奥へ）
-  crack(c, n, r, { depth = 1.1, size, seed, v = 9, jet = 1, up = 2.5, from = null, spin = 5, debris = 1, mat = 'conc', room = 1 } = {}) {
+  crack(c, n, r, o = {}) {
+    // 本物の室内の前では、棟の壁と室内を 2 コマに分けて割る（いちどに割ると、撃った瞬間に引っかかる）。家具を飛ばすのは、室内の床まで割れたあと
+    if (r > 1.5 && this.rooms?.realAt?.(c, n)) { const v = s => s.tag === 'room'; this.job(() => this.crack_(c, n, r, { ...o, size: Math.max(o.size || 0, r * .21), debris: 0, only: v })); return this.crack_(c, n, r, { ...o, room: 0, only: s => !v(s) }); }
+    return this.crack_(c, n, r, o); }
+  crack_(c, n, r, { only = null, depth = 1.1, size, seed, v = 9, jet = 1, up = 2.5, from = null, spin = 5, debris = 1, mat = 'conc', room = 1 } = {}) {
     if (!this.cut) return null; const nb = this.phys?.B?.size || 0; if (nb > 110) size = Math.max(size || 0, .48 + Math.min(.24, (nb - 110) * .002));      // 動いている塊が多いときは、少し粗く割る（粗すぎると、壁が薄い板に見える）
-    const b = this.do('cut', 'breach', { c, n, r, depth, size, seed }); if (!b) return null; const q = rng(seed + 5), o = from || mad(c, n, -r * .45 * Math.sign(jet || 1));
+    const b = this.do('cut', 'breach', { c, n, r, depth, size, seed, only }); if (!b) return null; const q = rng(seed + 5), o = from || mad(c, n, -r * .45 * Math.sign(jet || 1));
       this.do('streak', 'erase', c, r * .97); if (b.furn?.length) this.do('flora', 'toss', b.furn, { p: o, r: r * 2.4, power: v / 9 });
     // 穴にかかった窓は砕け、穴のふちからは、しばらくかけらがこぼれる
     if (b.glass?.length) { this.do('glass', 'hit', { p: c, n, r, v: Math.max(3, v * .6), seed }); this.do('cut', 'drop', b.glass); }
@@ -279,7 +283,8 @@ export class Show {
   // ── 爆発ひとつ。p 中心、n 面の向き、w 大きさ（1 = 火の玉の半径 7.6 m）。どの演出もこれを使う
   burst(p, n, w, X, { wall = false, air = false, inside = false, minor = false, breach = !air, pit = !wall && !air, fires = 4, person = 1, glass = 60, trails = 6, dir = n, snd = 1, dust = 1, soot = 1 } = {}) {
     const q = Math.cbrt(w), r = X.k(1), R = 7.6 * q, g = air ? null : this.floor(p), low = g && p[2] - g.z < 3, G = g && [p[0], p[1], g.z], m = X.mat || 'conc', dc = DUST[m] || DUST.conc, up = [0, 0, 1],
-      rnd = (a, b) => a + (b - a) * r();
+      rnd = (a, b) => a + (b - a) * r(), rl = !air && this.rooms?.realAt?.(p, n) ? .45 : 1;      // rl: 本物の室内が見える穴では、煙を早く薄くする
+    if (rl < 1) this.clr = [p, this.t];
     this.flash(p, inside ? w * .6 : minor ? w * .45 : w); this.sound.boom({ p, power: w * snd, seed: X.seed + this.gen }); this.jolt(p, w * (minor ? .55 : 1.1), 1.5 * q);
       if (!minor) this.jolt(p, w * .5, .7, true); this.do('shock', 'wave', { p, v: 340, r: 75 * q, power: w * (minor ? .5 : 1), dust: mul(dc, .85) }); if (person) this.person(p, q * person);
     // 火の玉と光。地面では足元から巻き上がり（煙の部品の、爆発ひとそろい）、壁では面の外へ、空中では四方へ吹き出す
@@ -296,6 +301,7 @@ export class Show {
       if (low && !inside && wall) this.puff({ kind: 'fire', p: mad(G, dir, R * .5), r: R * .6, t: 3.4 * q, ease: .78, delay: .03 });
     }
     // 重い計算は、閃光のあとの各コマに 1 つずつ: 奥の部屋 → 壁 → 足元 → 窓 → 草木と、置いた物
+    if (breach && !wall && n[2] > .6) this.under(p, n, 3.6 * q, X);
     if (breach && wall) { if (!inside) this.job(() => this.do('rooms', 'ensure', { p, n, r: 3.6 * q }));
       this.job(() => this.crack(p, n, 2.7 * q, { depth: 1.2, size: minor ? .44 : 0, seed: X.seed + 11, mat: m, v: 13 * q, from: inside ? p : mad(p, n, -.9), jet: inside ? 1 : .8 }));
       if (low && !inside) this.job(() => this.crack(mad(G, n, .8), g.n || up, 2.0 * q, { depth: .7, mat: 'soil', seed: X.seed + 12, v: 8 * q, up: 4 })); }
@@ -319,27 +325,37 @@ export class Show {
     // 土と壁の粉（壁ぎわなら面に沿って上へも広がる）と、火の玉が冷めるころから塊がずれて上がっていく黒煙
     if (!full && !air && dust) {
       if (low) for (let i = 0; i < (minor ? 1 : 2); i++) this.puff({ kind: 'dust', p: [G[0] + rnd(-.3, .3) * R, G[1] + rnd(-.3, .3) * R, G[2] - .1], r: R * rnd(.5, .75), t: rnd(3.4, 4.6) * q, ease: .85,
-        delay: rnd(.01, .05), col: c1, dens: .85 * dust }); if (low) for (let i = 0, N = minor ? 7 : 15; i < N;
+        delay: rnd(.01, .05), col: c1, dens: .85 * dust }); if (low) for (let i = 0, N = minor ? 7 : rl < 1 ? 9 : 15; i < N;
         i++) { const a = i / N * 6.283 + rnd(-.15, .15), v = rnd(5, 10) * q, d = [Math.cos(a), Math.sin(a), 0]; if (wall && dot(d, n) < -.2) continue;
-        this.puff({ kind: 'crawl', p: mad(G, d, R * .4), r: R * rnd(.28, .48), t: rnd(7, 11) * q, ease: .8, v: mul(d, v), delay: rnd(.04, .16), col: c1, dens: rnd(.55, .9) * dust, grow: .5 }); }
+        this.puff({ kind: 'crawl', p: mad(G, d, R * .4), r: R * rnd(.28, .48), t: rnd(7, 11) * q * (rl < 1 ? .5 : 1), ease: .8, v: mul(d, v), delay: rnd(.04, .16), col: c1, dens: rnd(.55, .9) * dust * (rl < 1 ? .6 : 1), grow: .5 }); }
       if (wall) for (let i = 0; i < (minor ? 4 : 10); i++) { const a = r() * 6.283, s = unit(mad(mad(mul(n, rnd(.5, 1.3)), up, Math.sin(a) * .8), cross(n, up), Math.cos(a) * .9));
-        this.puff({ kind: 'puff', p: mad(p, s, 1.2 * q), r: rnd(1, 2.1) * q, t: rnd(2.6, 5.2), ease: .8, v: mul(s, rnd(5, 12) * q), drag: 2.2, delay: rnd(.02, .12), col: dc, tone: .2, dens: .72, grow: 1.6 }); }
+        this.puff({ kind: 'puff', p: mad(p, s, 1.2 * q), r: rnd(1, 2.1) * q, t: rnd(2.6, 5.2) * (rl < 1 ? .55 : 1), ease: .8, v: mul(s, rnd(5, 12) * q), drag: 2.2, delay: rnd(.02, .12), col: dc, tone: .2, dens: .72 * (rl < 1 ? .6 : 1), grow: 1.6 }); }
     }
-    if (!full) for (let i = 0, N = Math.round((inside ? 10 : 15) * (minor ? .45 : 1)); i < N; i++) { const u = i / N;
+    if (!full) for (let i = 0, N = Math.round((inside ? 10 : 15) * (minor ? .45 : 1) * rl); i < N; i++) { const u = i / N;
       this.puff({ kind: 'rise', p: air ? mad(p, [rnd(-.6, .6) * R, rnd(-.6, .6) * R, rnd(-.4, .9) * R], 1) : mad(mad(p, dir, rnd(.15, .6) * R), up, (u * 1.5 + rnd(-.2, .2)) * R * .8), r: R * rnd(.30, .56),
       t: rnd(7, 10.5) * q, ease: .85, delay: (.8 + 2.6 * r()) * q, rise: rnd(1.2, 2.6), v: [0, 0, 2.2], col: [.066, .063, .060], tone: .3, dens: rnd(.7, .95), grow: .8 }); }
     // 残る火と、くすぶり
-    if (fires && !air) this.at(.35, () => { const F = this.spots(p, n, R * .75, fires, X, wall);
+    if (fires && !air && wall && this.rooms?.realAt?.(p, n)) this.at(.35, () => { this.low_(p, n, 2.7 * q, r).forEach((f, i) => this.flame(f, { s: i ? .42 : .62, t: rnd(9, 14), smoke: i ? 0 : .6, dir: up, delay: i * .4 }));
+      this.spots(p, n, R * .75, 5, X, false).filter(f => { const k = dot(sub(f.p, p), n); return k > 1.2 && k < 4; }).slice(0, 2).forEach((f, i) => this.flame(f.p, { s: rnd(.26, .5), t: rnd(9, 16), dir: up, smoke: 0, delay: .3 + i * .5 })); });
+    else if (fires && !air) this.at(.35, () => { const F = this.spots(p, n, R * .75, fires, X, wall);
       F.forEach((f, i) => { const in_ = wall && dot(sub(f.p, p), n) < 0;
       this.flame(f.p, { s: (in_ ? i ? rnd(.45, .95) : 1.25 : rnd(.26, .52)) * Math.min(1.5, q) * (minor ? .7 : 1), t: rnd(9, 20) * (i ? 1 : 1.5) * (minor ? .6 : 1), dir: in_ ? unit(mad(n, up, 1.6)) : up,
       smoke: i < 3 ? 1 : 0, delay: rnd(0, 1.2) }); });
       if (low && !inside) { const so = this.matOf(g.i) === 'soil';
         this.creep(G, { R: R * (minor ? .42 : so ? .70 : .52), N: minor ? 6 : so ? 20 : 9, t: minor ? 8 : so ? 17 : 11, delay: minor ? .3 : 1.1, seed: X.seed + 7 }); } });
-        if (!air && !minor) this.at(3, () => this.smolder(mad(p, dir, .4), { s: 1.5 * q, t: 26, dir: mad(mul(dir, .8), up, 1.6) }));
+        if (!air && !minor) this.at(3, () => this.smolder(mad(p, dir, .4), { s: 1.5 * q, t: rl < 1 ? 9 : 26, dens: rl < 1 ? .22 : .5, dir: mad(mul(dir, .8), up, 1.6) }));
     // 焦げと、降りつもるほこり
     if (soot && !air) { this.mark(p, (minor ? 3.8 : 7) * q, soot * 1.35, .3); if (!minor) { this.mark(G || p, 14 * q, m === 'soil' ? -.22 : -.30, 4.5, .8);
       if (wall) { this.mark(mad(p, up, 3.6 * q), 5.2 * q, 1.15, 1.8, .3); this.mark(mad(p, up, 7 * q), 4.4 * q, .8, 6, 1.2); } } } if (!minor) this.sound.rubble({ p, m: 900 * w, v: 9, n: 20, delay: .55 });
   }
+  // 屋根を破ったとき: 下に本物の室内があれば、先に置き、続けて天井も抜く（屋根と天井の間があいているため）
+  under(p, n, r, X) { if (!this.rooms?.realAt?.(p, n)) return; this.job(() => this.do('rooms', 'ensure', { p, n, r }));
+    for (let i = 0; i < 2; i++) this.at(.10 + .07 * i, () => { const z = this.rooms.realAt(p, n), h = z && this.hits(mad(p, n, -.7), [0, 0, -1], 6); if (!h || h.tree || p[2] - .7 - h.t < z.z[0] + 3.2) return;
+      if (!i) this.at(1, () => { const f = this.hits([p[0], p[1], p[2] - 4], [0, 0, -1], 16); if (f) this.do('rooms', 'blast', { p: [p[0], p[1], p[2] - 4 - f.t + .4], n: [0, 0, 1], r: 1.7, power: .5, seed: X.seed + 5, out: .7 }); }); /* 落ちてきた塊が、下のいすをはね飛ばす */
+      this.job(() => this.crack([p[0], p[1], p[2] - .7 - h.t], [0, 0, 1], r * .72, { depth: 1.2, seed: X.seed + 51 + i, v: 5, up: 0, jet: -.6, debris: .6, mat: 'conc' })); }); }
+  // 本物の室内が見える穴に残す火: 穴の両わきの床で低く燃やし、まん中をあける
+  low_(p, n, R, r) { const t = cross(n, [0, 0, 1]), L = []; for (const s of r() < .5 ? [1, -1] : [-1, 1]) for (const [k, d] of [[1, .8], [.8, 1.6], [1.15, .3], [.6, .8]]) { const q = mad(mad(p, t, s * R * k), n, -d), h = this.hits(q, [0, 0, -1], 5);
+    if (h && !h.tree && Math.abs(h.n[2]) > .5 && h.t > .15) { L.push([q[0], q[1], q[2] - h.t + .03]); break; } } return L; }
   // 火の残る場所: まわりの床と地面。壁に穴があいたなら、穴の奥の床から探す（炎の足元が壁に浮かないように）
   spots(p, n, R, N, X, wall) {
     const r = X.k(7), up = [0, 0, 1], dn = [0, 0, -1], L = [], add = (q, m) => { const h = this.hits(q, dn, m); if (!h || h.tree || Math.abs(h.n[2]) < .5) return; const c = mad(mad(q, dn, h.t), up, .03);
@@ -376,7 +392,7 @@ export class Show {
     });
   }
   pierce(h, X, { n, wall, d }) {
-    const p = h.p, up = [0, 0, 1], w = X.power * .75; if (h.sky) return this.burst(p, up, w, X, { air: true, dir: up }); if (!wall) { this.burst(mad(p, n, .2), n, w, X, { dust: 1.25, trails: 4 });
+    const p = h.p, up = [0, 0, 1], w = X.power * .75, real = !h.sky && !h.tree && this.rooms?.realAt?.(p, n), cl_ = real ? .5 : 1; if (h.sky) return this.burst(p, up, w, X, { air: true, dir: up }); if (!wall) { this.burst(mad(p, n, .2), n, w, X, { dust: 1.25, trails: 4 });
       for (let i = 0; i < 4; i++) this.puff({ kind: 'dust', p: mad(p, up, -.1), r: 4.2 + i * .9, delay: .02 * i, t: 3.6, v: [0, 0, 3 + i * 2], col: DUST[X.mat] || DUST.soil, dens: .95 }); return; }
     this.crack(p, n, .85, { depth: 1.4, size: .2, seed: X.seed + 3, v: 10, jet: -.5, debris: .8, mat: X.mat });
       this.do('sparks', 'burst', { p: mad(p, n, .1), n: 260, kind: 'spark', v: [6, 30], spread: .9, dir: n, seed: X.seed }); this.sound.crack({ p, size: 1.2, mat: 'conc' }); this.jolt(p, .35, .5);
@@ -388,10 +404,11 @@ export class Show {
       for (let i = 0; i < 5; i++) { const s = unit(mad(mad(mul(n, 1.2), up, r() * .7 - .1), cross(n, up), (r() - .5) * .9));
         this.puff({ kind: 'air', p: mad(p, s, .6 + i * .6), r: 1.5 + r() * 1.4, v: mul(s, 9 + r() * 9), delay: .015 + i * .022, heat: 1 });
         this.hurl(mad(p, n, .5), mul(s, 13 + r() * 12), { s: .22 + r() * .15, fire: i % 2 === 0 }); }
-      for (let i = 0; i < 8; i++) this.puff({ kind: 'puff', p: mad(mad(p, n, 1), up, r() * 2 - 1), r: 1.0 + r() * .8, t: 3 + r() * 2.5, v: mad(mul(n, 5 + r() * 6), up, r() * 2), drag: 2, delay: .03 + r() * .1,
+      for (let i = 0; i < 8; i++) this.puff({ kind: 'puff', p: mad(mad(p, n, 1), up, r() * 2 - 1), r: 1.0 + r() * .8, t: (3 + r() * 2.5) * cl_, v: mad(mul(n, 5 + r() * 6), up, r() * 2), drag: 2, delay: .03 + r() * .1,
         col: DUST[X.mat] || DUST.conc, dens: .62, grow: 1.2 }); this.mark(p, 6.4, 1.35, .3, .02); this.mark(mad(p, up, 3.4), 5, 1.15, 2.5, .5); this.mark(mad(p, up, 6.6), 4, .8, 7, 1.5);
         this.job(() => this.crack(mad(q, up, -.6), up, 1.7, { depth: .5, seed: X.seed + 42, v: 5 }));
-      this.at(.4, () => { this.flame(mad(p, n, -.5), { s: 1.35, t: 26, dir: unit(mad(n, up, .9)), smoke: 1.4 }); this.flame(mad(q, up, -.4), { s: 1.1, t: 22 });
+      if (real) this.at(.4, () => { this.low_(p, n, 2.5, r).forEach((f, i) => this.flame(f, { s: i ? .45 : .70, t: 13 - i * 3, smoke: i ? 0 : .6, delay: i * .4 })); this.spots(p, n, 5, 6, X, false).filter(f => { const k = dot(sub(f.p, p), n); return k > .8 && k < 3; }).slice(0, 2).forEach((f, i) => this.flame(f.p, { s: .3 + r() * .2, t: 9 + r() * 6, delay: i * .4, smoke: 0 })); });
+      else this.at(.4, () => { this.flame(mad(p, n, -.5), { s: 1.35, t: 26, dir: unit(mad(n, up, .9)), smoke: 1.4 }); this.flame(mad(q, up, -.4), { s: 1.1, t: 22 });
         this.spots(p, n, 5, 3, X, true).forEach((f, i) => this.flame(f.p, { s: .5 + r() * .3, t: 9 + r() * 8, delay: i * .4, smoke: 0 })); });
     });
   }
@@ -439,7 +456,7 @@ export class Show {
       D_ = el => [-Math.cos(az) * Math.cos(el), -Math.sin(az) * Math.cos(el), -Math.sin(el)]; let el = cl(Math.asin(cl(h.d[2], -1, 1)) + hf * .66, .34, .85);
       for (let j = 0; j < 6; j++) { const c = this.hits(mad(p, up, 1.2), mul(D_(el), -1), 260); if (!c || c.tree) break; el += .10; }
       const d = D_(el), V = 300, T_ = 2.7, S = mad(p, d, -V * T_), top = this.floor([p[0], p[1], p[2] + 3], 8), roof = !h.tree && !h.sky && this.tagOf(h.i), n = !h.sky && !h.tree ? h.n : up;
-    if (roof) this.pq.push(() => this.do('rooms', 'building', roof)); this.pq.push(() => {
+    if (roof) this.pq.push(() => this.do('rooms', 'building', roof)); if (roof && this.rooms?.realAt?.(p, n)) this.pq.push(() => this.do('rooms', 'ensure', { p, n, r: 5 })); this.pq.push(() => {
       const ry = this.streak?.ray({ a: S, b: S, r: 2.6, kind: 'meteor', k: 1, taper: .22, seed: X.seed }), L = this.light({ p: S, c: [1, .62, .30], i: 1.6, r: 420, b: 9, t: 1e6, fade: 0 }),
         nd = this.sound.meteor({ p: S }), em = this.do('sparks', 'jet', { kind: 'ember', p: S, rate: 260, r: 2, v: [4, 22], spread: 2, life: [.6, 2.4], size: [.03, .09] }); let done = 0;
       this.each((dt, a) => { const u = cl(a / T_), x = mad(S, d, V * T_ * u), l = V * T_ * u; ry?.set(mad(x, d, -Math.min(105, l)), x); if (ry) ry.r = 2.3 + 1.1 * u + .009 * dist(x, e) * (1 - u);

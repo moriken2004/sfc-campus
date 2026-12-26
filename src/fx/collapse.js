@@ -601,6 +601,8 @@ export class Collapse {
   lose(j, P, t) {
     const { p, k, kind, z } = P, g = j.go, tau = t - P.t0;
       if (g.mode === 'implode') { const s = this.S(p, tau), H_ = p.lv[k].H;
+      // 本物の室内の前の外壁は、一部が先に外れて、崩れる途中の座席や棚が見える
+      if (kind === 'wall') { if (P.rl === undefined) { const n = z.n, I = this.rooms?.inside; P.rl = I && [1, 2.2].some(d => { const q = I.find(P.C[0] - n[0] * d, P.C[1] - n[1] * d, P.C[2]); return q && q.b === j.pre.slice(0, -1); }) && abs(P.tw[2]) > .42 ? .12 + .9 * abs(P.tw[1]) : 0; } if (P.rl && tau > P.rl) return 'slide'; }
       if (kind === 'slab') { if (s < p.Sk[k] - .03) return ''; const top = p.lv.length - 1; if (k === top || P.tw[0] > (k === top - 1 ? 0 : .6)) return 'land';
       if (P.tl === undefined) { P.tl = tau; this.shed(j, P, 'land', [0, 0, -4]); } return tau > P.tl + .8 ? 'set' : ''; } return s > p.Sk[k] + (kind === 'wall' ? .10 + .10 * abs(P.tw[0]) : .03) * H_ ? 'crush' : ''; }
     if (g.mode === 'quake' && p.gy) { if (P.dr === undefined) { const n = p.lv.length - 1, d = hypot(z.c[0] - p.c[0], z.c[1] - p.c[1]) / max(...p.h);
@@ -627,6 +629,7 @@ export class Collapse {
       v[2] *= .25; for (let i = 0; i < 3; i++) { v[i] *= .7; w[i] *= .5; } } else if (why === 'slide' && j.go.mode === 'quake') {
       const d = p.gy ? P.kind === 'wall' ? n.map(v => v * (q() < .7 ? -1 : 1)) : [q() - .5, q() - .5] : j.go.dir, a = P.un ? .5 * q() : 1 + 1.6 * q(); v[0] += d[0] * a; v[1] += d[1] * a;
       w[0] += -d[1] * (.25 + .4 * q()); w[1] += d[0] * (.25 + .4 * q()); }
+    if (why === 'slide' && P.rl) { const a = 2.2 + 2.2 * q(), r = .5 + .7 * q(); v[0] += n[0] * a; v[1] += n[1] * a; w[0] += -n[1] * r; w[1] += n[0] * r; }
     { const h = hypot(v[0], v[1]), k = h > 11 ? 11 / h : 1; v[0] *= k; v[1] *= k; v[2] = min(v[2], .8); }
     this.body(j, { P, S: P.S, C: P.C, m: P.m, p: P.pos, q: P.qt, v, w, sh: R.ColliderDesc.cuboid(...P.H.map(h => max(.05, h * .95))).setRotation(P.qb), n: 1 });
     if (why === 'crush' && P.kind === 'wall' && P.S.length > 1 && q() < .6 && j.B.size < LIVE) this.split(j, P.b); this.shed(j, P, why, v);
@@ -651,6 +654,8 @@ export class Collapse {
       j.said = P.k; j.sayt = j.t; this.emit('sound', { kind: 'rubble', p: [c.x, c.y, c.z], m: 9000, v: 6 + 5 * sp, mat: 'conc' }); this.emit('shake', { p: [c.x, c.y, c.z], power: .30 + .25 * sp, t: .7 }); }
   }
   // かけらが乗る高さ（つぶれた階の数だけ、山が高くなっている）
+  // 真上（z0）から見た、いまのがれきの上の面の高さ。計算の世界が無くなったあとは、山の形の見積もり
+  surf(j, x, y, z0) { if (!j.w) return this.heap(j, x, y); this.ray_ ||= new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }); this.ray_.origin = { x, y, z: z0 }; const k = j.w.castRay(this.ray_, 80, true); return k ? z0 - (k.timeOfImpact ?? k.toi) : this.heap(j, x, y); }
   heap(j, x, y) { const g = j.zf(x, y); let h = 0; for (const p of j.parts) { const u = (x - p.c[0]) * p.t[0] + (y - p.c[1]) * p.t[1], v = (x - p.c[0]) * p.b[0] + (y - p.c[1]) * p.b[1],
     d = p.R ? p.R - hypot(u, v) : min(p.h[0] - abs(u), p.h[1] - abs(v)); if (d < -1) continue; let n = 0;
     if (p.Sk && j.go.mode === 'implode') { const s = this.S(p, j.t - p.t0 - .3); for (let k = 0; k < p.lv.length - 1; k++) if (s > p.Sk[k + 1] - .2) n += p.lv[k].H * p.lv[k].rho; }

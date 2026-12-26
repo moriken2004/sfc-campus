@@ -158,10 +158,10 @@ export class Cut {
   get left() { return ROWS - this.top + this.free.length; }
 
   // ── 球に近い範囲を抜く。壁では、外の地面より下（基礎）は割らない。地面では、土のすり鉢を掘り、まわりの舗装をめくり上げる（out.heaved）
-  breach({ c, n = [0, 0, 1], r = 2, depth = 1.2, size = 0, seed = 1 }) {
+  breach({ c, n = [0, 0, 1], r = 2, depth = 1.2, size = 0, seed = 1, only = null }) {      // only(面の持ち主) = その面だけを割る
     const t0 = now(), C = this.map.col; this.hot = (this.hot || 0) + 1; c = V3(c); n = V3(n); size ||= Math.max(.15, Math.min(.75, r * .16));
       const gs = n[2] > .6 && this.base(c[0], c[1], c[2] + .4, 1.6)?.s, dig = !!gs && (gs.tag === 'fx_crater' || /^site_/.test(gs.tag));
-    const Rg = r * (dig ? 1.55 : 1.3) + size * 1.8, box = [c[0] - Rg, c[1] - Rg, c[2] - Rg, c[0] + Rg, c[1] + Rg, c[2] + Rg], g = this.grab(box),
+    const Rg = r * (dig ? 1.55 : 1.3) + size * 1.8, box = [c[0] - Rg, c[1] - Rg, c[2] - Rg, c[0] + Rg, c[1] + Rg, c[2] + Rg], g = this.grab(box, only),
       out = { pieces: [], edge: [], cracks: [], glass: g.glass, furn: g.furn.map(s => this.furn(s)), heaved: [], area: 0, ms: 0 };
     for (const p of g.loose) if (Math.hypot(...V3(p.at || p.c).map((v, k) => v - c[k])) < r + p.r) { this.lift(p); out.pieces.push(p);
       } const j = this.pack(g.L), t1 = now(), f = Math.abs(n[2]) < .6 && this.base(c[0] + n[0] * .7, c[1] + n[1] * .7, c[2] + .5, r + 6), bowl = dig && this.bowl(c, r, Math.min(depth, r * .6), seed, Rg / r);
