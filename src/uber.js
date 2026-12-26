@@ -144,7 +144,7 @@ const SURF = /* glsl */`
   if(uLMon>.5) { lm=texture2D(uLM,vL); lm.rgb*=lm.rgb; } else
 #endif
   { vec2 t=topUV(vWP.xy+N0.xy*.35); lm=(t.x<0.||t.y<0.||t.x>1.||t.y>1.)?vec4(0.,0.,0.,1.):texture2D(uGnd,t); lm.a=mix(.27+.73*lm.a,1.-(1.-lm.a)*(1.-lm.a)*.62,uWin*.75); if(N0.z<.5) lm.a*=gV0; if(uLamp>.5) lm.rgb=max(lm.rgb,vec3(.042*(1.-openSky(vWP)))); }
-  gVis=lm.a; if(uLMon>.5) lm.rgb=max(lm.rgb,vec3(.19*(1.-.76*uLamp))*sqrt(sqrt(.45+12.*lm.a))*smoothstep(.055,.012,lm.a));      // 照明を作っていない部屋も、奥まった所はうすく灯っているものとする（真っ黒にしない）
+  gVis=uLMon>.5?sqrt(lm.a*lm.a+.0036):lm.a;      // 棟の中の奥まった部屋も、窓や廊下から回ってくる光で、開けた空の 6 % までは明るい（照明を作っていない部屋を真っ黒にしない。足すのでなく下限をなめらかに付けるので、境目が見えない）
   gL=lm.rgb*lm.rgb*6.*vec3(1.131,.984,.769);      // 夜の灯りの地図は明るさだけ。色はここで付ける（外灯と室内の灯りの中ほどの、少し黄色い白）
 #ifdef CLEAR
   gA=b.w;
@@ -182,7 +182,7 @@ const SURF = /* glsl */`
     float dayl=exp(-(tm*r.z)*.42)*.55*gVis; float il=lit*mix(.35,.050*(.55+.9*rn.y),uLamp); vec3 warm=mix(vec3(1.,.93,.82),vec3(.88,.96,1.),step(.4,rn.z)); 
     // ブラインド
     float bl=step(.62,rn.z)*step(sz.y*(.25+.6*rn.y),q.y); vec3 blc=vec3(.62,.62,.58)*(.8+.2*sin(q.y*250.)*smoothstep(12.,3.,dist)); vec3 amb=uHaze.rgb; vec3 inn=col*(amb*dayl*2.2+warm*il*mix(.55,1.0,uLamp)*.30)+gl*lit*warm*mix(1.1,.26,uLamp)*.55; inn=mix(inn,blc*(amb*.32*gVis+warm*il*.12),bl);
-    gE+=inn*.88; gB=vec3(.012); gR=.03; gM=0.; gVis=mix(gVis,1.,.3); }
+    gE+=inn*.88*(1.-b.w); gB=vec3(.012); gR=.03; gM=0.; gVis=mix(gVis,1.,.3)*(1.-.75*b.w); }      // b.w = ガラスの色の濃さ
 #endif
   if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):0.)); gB=vec3(.8); }
   if(uWet>0.){ float up=smoothstep(.25,.8,N0.z); float side=(.12+.45*g1.r)*smoothstep(0.,.6,1.-abs(N0.z)); gWet=mix(side*.8,1.,up)*gOpen*uWet; float flat_=smoothstep(.985,.9985,N0.z); gPd=(kind==4.?0.:1.)*flat_*gOpen*smoothstep(.59-.22*uWet,.46-.22*uWet,g1.b*.6+g2.b*.4)*step(.2,uWet)*uWet; float dk=gWet*por; gB=mix(gB,gB*gB*1.15,.5*dk)*(1.-.28*dk); gR=mix(gR,.22,gWet*.75); gR=mix(gR,.02,gPd); gN=normalize(mix(gN,N0,max(gPd,gWet*.35))); gB*=1.-.45*gPd; if(uRain>0.&&dist<45.){ vec2 w=ripple(wp.xy,uTime)*gPd*uRain*smoothstep(45.,8.,dist); gN=normalize(gN+vec3(w,0.)); } }
