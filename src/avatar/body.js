@@ -92,7 +92,7 @@ const GEAR = u => mat('gear', u, {
   body: 'vec3 L=directLight.direction, C=directLight.color*gSh*mix(.5,1.,gAO); float nl=dot(geometryNormal,L), nv=clamp(dot(geometryNormal,geometryViewDir),0.,1.); reflectedLight.directDiffuse+=C*clamp((nl+.06)/1.06,0.,1.)*BRDF_Lambert(material.diffuseContribution)*(1.+.25*pow(1.-nv,3.)*step(.7,gR0)); reflectedLight.directSpecular+=C*clamp(nl,0.,1.)*BRDF_GGX(L,geometryViewDir,geometryNormal,material);'
 }, { side: T.DoubleSide });
 
-const Q0 = new T.Quaternion(), V0 = new T.Vector3(), V1 = new T.Vector3(), BL = new T.Color();
+const Q0 = new T.Quaternion(), Q1 = new T.Quaternion(), Q2 = new T.Quaternion(), V0 = new T.Vector3(), V1 = new T.Vector3(), BL = new T.Color();
 // 回転 q の、軸 a まわりのねじれ
 const twist = (q, a, out) => { const d = q.x * a.x + q.y * a.y + q.z * a.z; return out.set(a.x * d, a.y * d, a.z * d, q.w).normalize(); };
 
@@ -149,11 +149,18 @@ export class Body {
     this.own = this.quality === 'low' ? null : new OwnShadow(this); this.meshes[0].onBeforeRender = (r, s) => this.own?.render(r, s); const h = n => this.K.bones.find(b => b.n === n), tail = n => h(n).tail.map((v, i) => v - h(n).head[i]);
     this.ax = Object.fromEntries(['upperArm', 'lowerArm'].flatMap(n => ['L', 'R'].map(s => [n + s, V(tail(n + s)).normalize()]))); this.blink = 2; this.lid = 0; this.rest = 0; this.lid0 = J.lid ?? .10; this.cuts = {}; this.springs = new Springs([['hair1', 260, 9, .10, .30], ['hair2', 230, 9, .10, .30], ['hair3', 230, 9, .10, .30], ['hair4', 230, 9, .10, .30], ['hair5', 340, 11, .05, .16], ['bag', 300, 9, .10, .16]].filter(a => this.bones[a[0]]).map(([n, k, drag, gr, max]) => ({ bone: this.bones[n], tail: tail(n), k, drag, g: gr, max })));
   }
+  // 長いスカートとコートでは足首が見えるので、外へ開きすぎたつま先を、腰の向きから 13 度までに戻す
+  toesIn() {
+    const e = this.bones.hips.matrixWorld.elements, h = Math.atan2(e[1], e[0]); for (const [s, g] of [['L', 1], ['R', -1]]) {
+      const b = this.bones['foot' + s], t = this.bones['toes' + s]; if (!t) continue; const m = b.matrixWorld.elements, n = t.matrixWorld.elements, x = n[12] - m[12], y = n[13] - m[13], w = clamp((Math.hypot(x, y) / t.position.length() - .45) / .3); if (!w) continue;
+      let a = (Math.atan2(y, x) - h) * g; a = Math.atan2(Math.sin(a), Math.cos(a)); const k = clamp(a, -.05, .23) - a; if (Math.abs(k) < .002) continue;
+      b.parent.getWorldQuaternion(Q1); b.quaternion.premultiply(Q1).premultiply(Q2.setFromAxisAngle(V0.set(0, 0, 1), k * g * w)).premultiply(Q1.invert()); b.updateMatrixWorld(true); }
+  }
   // 骨を決めた後に毎コマ呼ぶ。ねじれの骨、まばたき、髪とかばんの揺れ、自分の影
   update(dt, o = {}) {
     if (this.auto) this.follow(dt); const B = this.bones; this.t += dt; for (const s of 'LR') { const u = B['upperArm' + s], tw = B['upperArmTwist' + s], f = B['hand' + s], ft = B['lowerArmTwist' + s]; if (tw) twist(u.quaternion, this.ax['upperArm' + s], tw.quaternion).invert(); if (ft) { twist(f.quaternion, this.ax['lowerArm' + s], ft.quaternion); if (ft.quaternion.w < 0) ft.quaternion.set(-ft.quaternion.x, -ft.quaternion.y, -ft.quaternion.z, -ft.quaternion.w); ft.quaternion.slerp(Q0.identity(), .25); } }
     this.blink -= dt; if (this.blink < -.17) this.blink = Math.random() < .14 ? .12 : 1.6 + Math.random() * 4.2; const c = this.blink < 0 ? Math.sin(clamp(-this.blink / .17) * Math.PI) ** .7 : 0; this.lid = this.shut !== undefined ? this.shut : c; for (const s of 'LR') { const e = B['eye' + s], l = B['lid' + s]; if (l) { const p = 2 * Math.asin(clamp(e.quaternion.y, -1, 1)); const a = (clamp(p * .55, -.25, .35) + this.rest) * (1 - this.lid) + this.lid * (1.03 - this.lid0); l.quaternion.setFromAxisAngle(V0.set(0, 1, 0), a); this.u.uLidA.value = a + this.lid0; } }
-    this.root.updateMatrixWorld(true); this.springs.floor = this.root.matrixWorld.elements[14] + .02; if (dt > 0 && dt < .5 && !o.still) this.springs.update(dt, o.wind || null); else this.springs.reset(); if (this.kit?.hem) { this.kit.hem.floor = this.root.matrixWorld.elements[14]; if (o.still) this.kit.hem.reset(); this.kit.hem.update(o.still ? 0 : dt); } if (this.own) this.own.dirty = true;
+    this.root.updateMatrixWorld(true); if (this.kit?.hem) this.toesIn(); this.springs.floor = this.root.matrixWorld.elements[14] + .02; if (dt > 0 && dt < .5 && !o.still) this.springs.update(dt, o.wind || null); else this.springs.reset(); if (this.kit?.hem) { this.kit.hem.floor = this.root.matrixWorld.elements[14]; if (o.still) this.kit.hem.reset(); this.kit.hem.update(o.still ? 0 : dt); } if (this.own) this.own.dirty = true;
   }
   // 構内の季節と雨（uber.js の値）に合わせて、着替え・ぬれ・乾きを進める。look を呼んだ後は、呼んだ側に任せる
   follow(dt) { const w = U.uRain.value > 0 ? 1 : 0, u = this.u.uWetB, s = U.uSnow.value > 0 ? 'snow' : U.uGrass.value.x > 1.2 ? 'winter' : 'summer'; if (s !== this.season) this.look({ season: s }, true); u.value = this.t === 0 ? w : u.value + (w - u.value) * (1 - Math.exp(-dt / (w ? 12 : 70))); if (u.value < .004) u.value = 0; }
