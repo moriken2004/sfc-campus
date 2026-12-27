@@ -29,33 +29,17 @@ const bump = (t, a, up, dn) => t < a ? 0 : (1 - E(-(t - a) / up)) * E(-(t - a) /
 
 // ── 音のもと。どれも (1 秒の点の数, 種, 値) → Float32Array。画面なしでも試せるように、ここでは WebAudio を使わない
 export const GEN = {
-  // 近い爆発: 圧力の一撃 → 腹に来る低い音 → 割れて裂ける中域 → 長く転がる残り
-  near(sr, s, w = 1) {
-    const r = rng(s), n = Math.round(sr * (5 + w * .8)), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), D = F(), G = F(), H = F(), K = F(), br = new Slow(sr, 45, r),
-      a1 = new Slow(sr, 3.2, r), a2 = new Slow(sr, 19, r), a3 = new Slow(sr, 7, r), k = 1 / Math.cbrt(w); let ph = 0, cr = 0;
-    for (let i = 0; i < n; i++) {
-      // 圧力が跳ね上がり、少し負に戻る
-      const t = i / sr, z = r() * 2 - 1, u = t * k; let v = 0; if (t < .012) v += (t < .0036 ? 1 - t / .0021 : -.71 * (1 - (t - .0036) / .0084)) * 1.9; v += z * E(-t / .006) * 1.6;
-      ph += TAU * (36 + 104 * E(-u / .045) + 16 * E(-u / .35)) * k / sr; v += Math.sin(ph) * E(-u / .34) * (1 - E(-t / .0018)) * 1.25; A.run(z, 170 + 5200 * E(-u / .10) + 1500 * E(-u / .55), .6);
-        v += A.l * (2.6 * E(-u / .16) + 1.7 * E(-u / .66));
-      // 火の玉がちぎれる、ばりばりという音
-      if (r() < 38 * E(-u / .65) / sr) cr = .5 + r() * r() * 1.8; cr *= 1 - 95 / sr; D.run(z, 780 + 900 * E(-u / .3) + a3.next() * 160, .9);
-        v += D.p * (cr * 1.5 + Math.max(0, .35 + a2.next() * .5) * E(-u / .5)) * E(-u / .9) * (1 - E(-t / .02)) * 1.6;
-      const m = Math.max(0, .55 + .55 * a1.next()); B.run(br.next(), 120 + 120 * E(-u / .7), .8); v += B.l * .95 * (1 - E(-t / .12)) * E(-u / 1.6) * m; G.run(z, 330, .7);
-        v += G.p * 1.05 * (1 - E(-t / .25)) * E(-u / 1.35) * m;
-      K.run(Math.tanh(v * .85), 15500 * E(-t * 1.3) + 3000, .7); H.run(K.l, 27, .7); x[i] = H.h;
-    } return fade(norm(x), sr * .8 | 0);
-  },
-  // 遠い爆発: 角の取れた音が、少しずつずれて何度か届き、雷のように転がる
-  far(sr, s, w = 1) {
-    const r = rng(s + 77), n = Math.round(sr * 7), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), G = F(), H = F(), br = new Slow(sr, 60, r), a1 = new Slow(sr, 2.6, r), hits = [[0, 1]];
-      for (let i = 0; i < 7; i++) hits.push([.05 + r() * r() * 1.6, .16 + r() * .42]); const e = new Float32Array(n); for (const [a, g] of hits) for (let i = Math.round(a * sr); i < n;
-      i++) { const u = i / sr - a; e[i] += (1 - E(-u / .010)) * E(-u / .30) * g; }
-    let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, m = Math.max(0, .5 + .6 * a1.next()); ph += TAU * (33 + 45 * E(-t / .09)) / sr; let v = Math.sin(ph) * e[i] * .9 * E(-t / .8);
-      A.run(br.next(), 230 * E(-t / .6) + 95, .7); G.run(z, 1300 * E(-t / .5) + 260, .6);
-      v += A.l * (e[i] * 1.1 + .55 * (1 - E(-t / .3)) * E(-t / 2) * m) + G.l * (e[i] * 1.5 + .55 * (1 - E(-t / .3)) * E(-t / 1.6) * m); B.run(Math.tanh(v), 1500, .6); H.run(B.l, 27, .7); x[i] = H.h; }
-      return fade(norm(x), sr | 0);
-  },
+  // 近い爆発（ステレオ）: 圧力の壁と地面からの返り → 腹に来る低い音 → 空気の裂けるばりばり → 転がって消える残り
+  near(sr, s) { return duo(s, (r, ch, q) => { const n = Math.round(sr * 5.6), x = new Float32Array(n), j = .88 + .24 * q(), A = new Sv(sr), B = new Sv(sr), C = new Sv(sr, 3400, .7), R = new Sv(sr), T = new Sv(sr), H = new Sv(sr, 27), a1 = new Slow(sr, 2.8, q), a2 = new Slow(sr, 30, r), a3 = new Slow(sr, 8, r), br = new Slow(sr, 50, q),
+      W = [[0, 2.2], [.010 + .003 * q() + .0015 * ch, 1], [.026 + .008 * q() - .002 * ch, .65], [.055 + .02 * q() + .004 * ch, .4]], b0 = .16 + .10 * q(); let p = 0, c = 0, sg = 1; for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, m1 = a1.next(), m2 = a2.next(), m3 = a3.next(), lo = br.next();
+      if (!(i & 7)) { A.set((190 + 9500 * E(-t / .06) + 1700 * E(-t / .42)) * j, .6); B.set((640 + 1100 * E(-t / .30) + 120 * m3) * j, .75); R.set(170 + 240 * E(-t / 1.1) + 25 * m3, .7); T.set(2600 + 15500 * E(-t / .75), .7); }
+      let v = 0; for (const [o, g] of W) { const u = t - o; if (u >= 0 && u < .026) v += g * (u < .0042 ? 1 - u / .0024 : -.75 * (1 - (u - .0042) / .0218)); } p += TAU * (37 + 115 * E(-t / .040) + 15 * E(-t / .38)) * j / sr; v += Math.sin(p) * (1.35 * E(-t / .30) + .5 * bump(t, b0, .04, .35)) * (1 - E(-t / .0016));
+      A.run(z); v += A.l * (3.2 * E(-t / .065) + 1.55 * E(-t / .30) + .35 * E(-t / .95)); B.run(z); v += B.p * (1.5 * E(-t / .46) + .7 * bump(t, b0, .05, .5)) * Math.max(.2, .8 + .4 * m2); if (r() < 210 * E(-t / .62) / sr) { c = (.4 + r() * r() * 2.6) * E(-t / 1.1); sg = r() < .8 ? 1 : -1; } c *= 1 - 430 / sr; C.run(c * sg + c * z * .8); v += (C.l * 1.2 + C.p * .8) * (1 - E(-t / .012));
+      R.run(lo * .45 + z * .75); v += R.p * 1.35 * (1 - E(-t / .16)) * E(-t / 1.35) * Math.max(.15, .75 + .5 * m1) * Math.max(.3, .8 + .3 * m3); T.run(Math.tanh(v * .68)); H.run(T.l); x[i] = H.h; } return fade(x, sr * 1.2 | 0); }); },
+  // 遠い爆発（ステレオ）: 角の取れた一撃が、地形に返りながらずれて届き、雷のように広がる
+  far(sr, s) { return duo(s + 77, (r, ch, q) => { const n = Math.round(sr * 7.5), x = new Float32Array(n), A = new Sv(sr), B = new Sv(sr), G = new Sv(sr), T = new Sv(sr, 2200, .6), H = new Sv(sr, 28), a1 = new Slow(sr, 1.9, q), a2 = new Slow(sr, 7, r), br = new Slow(sr, 55, r), h = [[0, 1, 1]]; for (let i = 0; i < 6; i++) h.push([.09 + q() * q() * 2.1 + ch * .012, .20 + q() * .38, .55 + q() * .6]);
+      let p = 0; const e = new Float32Array(n); for (const [a, g, k] of h) for (let i = Math.round(a * sr); i < n; i++) { const u = i / sr - a; if (u > 3) break; e[i] += (1 - E(-u / (.004 + .012 * k))) * E(-u / (.24 * k + .10)) * g; } for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, m = Math.max(.1, .7 + .5 * a1.next()), k = Math.max(.3, .85 + .3 * a2.next()); if (!(i & 15)) { A.set(110 + 260 * E(-t / .7), .7); B.set(330 + 900 * E(-t / .5), .7); G.set(190 + 120 * E(-t / 2), .7); }
+      p += TAU * (34 + 48 * E(-t / .08)) / sr; A.run(br.next()); B.run(z); G.run(z); const y = .5 * (1 - E(-t / .3)) * m; H.run(Math.tanh(T.run((Math.sin(p) * e[i] * E(-t / .7) * .75 + A.l * (e[i] * .8 + y * E(-t / 1.9)) + B.p * e[i] * 1.5 * k + G.p * (e[i] * .8 + 1.5 * y * E(-t / 2.1)) * k) * 1.1))); x[i] = H.h; } return fade(x, sr * 1.8 | 0); }); },
   // 発破の 1 発: 張りつめた短い破裂音と、まわりの壁からすぐ返る音
   snap(sr, s) {
     const r = rng(s + 31), n = Math.round(sr * .9), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), H = F(), L = [[0, 1]];
@@ -105,34 +89,24 @@ export const GEN = {
   leaves(sr, s, dur = 1.8) { const r = rng(s), n = Math.round(sr * dur), x = new Float32Array(n), A = new Fil(sr), B = new Fil(sr), a = new Slow(sr, 14, r); let c = 0;
     for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1; if (r() < 46 * E(-t / .6) / sr) c = .5 + r(); c *= 1 - 190 / sr; A.run(z, 3200, .6); B.run(z, 1200, 1);
     const e = (1 - E(-t / .09)) * E(-t / (dur * .34)); x[i] = (A.h * .4 + A.p * .6) * e * Math.max(.1, .5 + .4 * a.next()) + B.p * c * e * 1.2; } return fade(norm(x, .8), sr * .3 | 0); },
-  // 炎: 低いうなり、ごうごうと揺れる中域、はぜる音
-  fire(sr, s, dur = 6) { const r = rng(s), n = Math.round(sr * (dur + .5)), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), D = F(), H = F(), br = new Slow(sr, 70, r), a1 = new Slow(sr, 4, r),
-    a2 = new Slow(sr, 9, r); let c = 0, cf = 1500; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.12, .6 + .38 * a1.next()), m2 = Math.max(.1, .55 + .4 * a2.next());
-    if (r() < 11 / sr) { c = Math.pow(r(), 3) * 3.4 + .15; cf = 900 + r() * 3600; } c *= 1 - 480 / sr; A.run(br.next(), 190, .7); B.run(z, 430 + 130 * a1.v, .5); D.run(z, cf, 1.8);
-    H.run(Math.tanh(A.l * .42 * m + B.p * .75 * m * m2 + D.p * c * 1.5 + D.h * .05 * m), 38, .7); x[i] = H.h; } return norm(loop(x, sr * .5 | 0), .85); },
-  // 地鳴り: 20〜70 Hz のうねりと、建物や物ががたつく音
-  rumble(sr, s, dur = 9) { const r = rng(s), n = Math.round(sr * (dur + 1)), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), D = F(), H = F(), br = new Slow(sr, 60, r),
-    a1 = new Slow(sr, 1.6, r), a2 = new Slow(sr, 6, r); let c = 0, cf = 400; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.15, .6 + .4 * a1.next()), q = Math.max(0, a2.next());
-    if (r() < 26 / sr) { c = .3 + r() * r() * 1.6; cf = 240 + r() * 1500; } c *= 1 - 85 / sr; const y = br.next(); A.run(y, 70, 1.1); B.run(z, 170, .7); D.run(z, cf, 2);
-    H.run(Math.tanh(A.l * .62 * m + B.p * 1.1 * m * (.4 + q * .7) + D.p * c * .75 * m), 24, .7); x[i] = H.h; } return norm(loop(x, sr), .9); },
-  // 光線: うなる低い和音と、空気の焼ける音
-  beam(sr, s, dur = 4) { const r = rng(s), n = Math.round(sr * (dur + .4)), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), D = F(), H = F(), P = [0, 0, 0, 0, 0, 0],
-    K = [55, 55.6, 82.7, 110.6, 165.4, 41.2], a = new Slow(sr, 8, r), b = new Slow(sr, 3, r); let c = 0; for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, q = a.next(); let v = 0;
-    for (let j = 0; j < 6; j++) { const p = P[j] = (P[j] + K[j] * (1 + q * .004) / sr) % 1; v += (j === 5 ? Math.sin(TAU * p) : 2 * p - 1) * [.4, .4, .34, .26, .2, .5][j]; }
-    if (r() < 60 / sr) c = r() * r() * 1.6; c *= 1 - 260 / sr; A.run(v, 1500 + 420 * b.next(), 1.1); B.run(z, 1500 + 500 * b.v, .7); D.run(z, 5200, .8);
-    const el = .55 + .45 * Math.sin(TAU * 61 * t + 3 * Math.sin(TAU * 7 * t)); H.run(Math.tanh(A.l * .95 + B.p * .75 * el + D.p * (.28 + c * 1.1) * el), 32, .7); x[i] = H.h; }
-    return norm(loop(x, sr * .4 | 0), .85); },
-  // ため: 光線を撃つ前に高まる音
-  charge(sr, s, dur = .55) { const r = rng(s), n = Math.round(sr * dur), x = new Float32Array(n), A = new Fil(sr); let p = 0; for (let i = 0; i < n; i++) { const u = i / n, f = 140 + 1500 * u * u * u;
-    p += TAU * f / sr; A.run(r() * 2 - 1, f * 3, 2); x[i] = Math.tanh((Math.sin(p) + .5 * Math.sin(p * 2.01) + .3 * Math.sin(p * 3.02) + A.p * 1.2) * u * u * 1.4); } return fade(norm(x, .8), sr * .02 | 0); },
-  // 飛んでくる弾: 空気を切り裂く高い音が、下がりながら近づく
-  shell(sr, s, dur = .5) { const r = rng(s), n = Math.round(sr * dur), x = new Float32Array(n), A = new Fil(sr), B = new Fil(sr); let p = 0;
-    for (let i = 0; i < n; i++) { const u = i / n, f = 2700 - 1500 * u * u, z = r() * 2 - 1; p += TAU * f / sr; A.run(z, f, 6); B.run(z, 900 + 2600 * u, .8);
-    x[i] = (A.p * 1.1 + Math.sin(p) * .10 + B.p * .7 * u) * Math.pow(u, 2.4) * (1 - cl((u - .985) / .015, 0, 1)); } return norm(x, .9); },
-  // 落ちてくる隕石: 太く裂ける空気の音
-  roar(sr, s, dur = 5) { const r = rng(s), n = Math.round(sr * (dur + .5)), x = new Float32Array(n), F = () => new Fil(sr), A = F(), B = F(), D = F(), H = F(), br = new Slow(sr, 80, r),
-    a1 = new Slow(sr, 17, r), a2 = new Slow(sr, 2.5, r); for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.1, .6 + .45 * a1.next()); A.run(br.next(), 240, .7);
-    B.run(z, 560 + 190 * a2.next(), .5); D.run(z, 2400, .7); H.run(Math.tanh(A.l * .5 * m + B.p * 1.25 * m + D.p * .35 * m * m), 32, .7); x[i] = H.h; } return norm(loop(x, sr * .5 | 0), .9); },
+  // 炎（ステレオ）: ごうごうと息をする風の帯と、樹脂や木のはぜる音。左右でゆらぎが違うので、囲まれて聞こえる
+  fire(sr, s, dur = 7) { return duo(s, (r, ch, q) => { const n = Math.round(sr * (dur + .6)), x = new Float32Array(n), A = new Sv(sr, 150, .7), B = new Sv(sr), D = new Sv(sr, 3600, .6), P = new Sv(sr, 1500, 3), K = new Sv(sr, 700, 5), H = new Sv(sr, 38), br = new Slow(sr, 70, r), a1 = new Slow(sr, 2.6, q), a2 = new Slow(sr, 10, r), a3 = new Slow(sr, 27, r); let c = 0, k = 0; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.18, .72 + .38 * a1.next()), f = Math.max(.15, .75 + .35 * a2.next()), g = Math.max(.4, .9 + .22 * a3.next()); if (!(i & 15)) B.set(360 + 130 * a1.v + 70 * a2.v, .5);
+      if (r() < 13 / sr) { c = r() ** 2.6 * 3.2 + .12; P.set(900 + 4200 * r(), 2.2); } if (r() < 1.1 / sr) { k = .6 + r() * 1.6; K.set(420 + 700 * r(), 4); c = Math.max(c, k); } const im = c > 0 ? c : 0; c *= 1 - 650 / sr; k *= 1 - 130 / sr; A.run(br.next()); B.run(z); D.run(z); P.run(z * im); K.run(z * k); H.run(Math.tanh(A.l * .13 * m * f + B.p * 1.1 * m * f * g + D.h * .045 * m * g + P.p * 1.3 + K.p * .55)); x[i] = H.h; } return loop(x, sr * .6 | 0); }); },
+  // 地鳴り（ステレオ）: 地面の低いうねりに、建物のがたつきと、土の擦れる音が乗る
+  rumble(sr, s, dur = 9) { return duo(s, (r, ch, q) => { const n = Math.round(sr * (dur + 1)), x = new Float32Array(n), A = new Sv(sr, 74, .9), B = new Sv(sr, 165, .7), D = new Sv(sr, 560, .6), H = new Sv(sr, 28), M = [new Sv(sr, 310, 6), new Sv(sr, 720, 6), new Sv(sr, 1350, 5)], br = new Slow(sr, 60, q), a1 = new Slow(sr, 1.5, q), a2 = new Slow(sr, 7, r), a3 = new Slow(sr, 21, r); let c = [0, 0, 0]; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.2, .72 + .4 * a1.next()), k = Math.max(0, a2.next()), g = Math.max(.25, .85 + .4 * a3.next()); A.run(br.next()); B.run(z); D.run(z); let v = A.l * .26 * m + B.p * 1.15 * m * g + D.p * .55 * m * (.3 + k);
+      M.forEach((w, j) => { if (r() < (9 + 16 * k) / sr) c[j] = .3 + r() * r() * 1.5; c[j] *= 1 - (90 + 120 * j) / sr; w.run(z * c[j]); v += w.p * .55 * m; }); H.run(Math.tanh(v * .95)); x[i] = H.h; } return loop(x, sr); }); },
+  // 光線（ステレオ）: 弧光の荒い唸りに、空気の焼ける高い音と、芯の張りつめた響きが乗る
+  beam(sr, s, dur = 4) { return duo(s, (r, ch, q) => { const n = Math.round(sr * (dur + .4)), x = new Float32Array(n), A = new Sv(sr, 1900, 1.6), A2 = new Sv(sr, 640, 1.4), B = new Sv(sr, 980, .6), D = new Sv(sr, 5200, .7), S = new Sv(sr, 1500, 1), H = new Sv(sr, 34), a = new Slow(sr, 14, r), w = new Slow(sr, 7, q), w2 = new Slow(sr, 2.4, q), a3 = new Slow(sr, 85, r), F = [[466, .5], [700.5, .36], [1171, .2]], ph = [0, 0, 0]; let p = 0, im = 0, c = 0, sb = 0; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, wv = w.next(), am = a.next(), gr = a3.next(), lw = w2.next(); if (!(i & 15)) B.set(980 * (1 + .25 * lw), .6);
+      p += 112 * (1 + .012 * wv) / sr; if (p >= 1) { p -= 1; im = .7 + .5 * r(); } im *= 1 - 620 / sr; const e = .35 + .9 * im; A.run(im * (1 + z)); A2.run(im + z * im * .4); B.run(z); D.run(z); let sc = 0; F.forEach(([f, g], j) => { ph[j] = (ph[j] + f * (1 + .006 * wv + .008 * am + .006 * z) / sr) % 1; sc += (2 * ph[j] - 1) * g; }); S.run(Math.tanh(sc * 1.7)); sb += TAU * 56 / sr; if (r() < 90 / sr) c = (.4 + r() * r() * 1.8) * (r() < .5 ? -1 : 1); c *= 1 - 900 / sr;
+      H.run(Math.tanh((A.p * 1.1 + A2.p * .9 + B.p * 1.35 * Math.max(.25, .8 + .35 * gr) + D.h * .42 * e + S.p * .30 + c * .5 + Math.sin(sb) * .06) * Math.max(.5, .95 + .16 * am))); x[i] = H.h; } return loop(x, sr * .4 | 0); }); },
+  // ため（短い版）: 放射熱線のためと同じ作りで .55 秒
+  charge(sr, s) { return GEN.xcharge(sr, s, .55); },
+  // 飛んでくる弾（ステレオ）: 空気を裂く音が太りながら迫る。音程のある音は使わない
+  shell(sr, s, dur = .5) { return duo(s, (r, ch, q) => { const n = Math.round(sr * dur), x = new Float32Array(n), A = new Sv(sr), B = new Sv(sr), L = new Sv(sr, 260, .8), a = new Slow(sr, 120, r); let c = 0; for (let i = 0; i < n; i++) { const u = i / n, z = r() * 2 - 1, m = Math.max(.2, .8 + .45 * a.next()); if (!(i & 7)) { A.set(2900 - 1300 * u * u, 2.6); B.set(700 + 2400 * u, .7); }
+      if (r() < (60 + 400 * u * u) / sr) c = (.3 + r()) * (r() < .5 ? -1 : 1); c *= 1 - 900 / sr; A.run(z); B.run(z); L.run(z); x[i] = Math.tanh(A.p * .75 + B.p * 1.15 * m + L.l * 1.6 * u + c * .5) * u ** 2.6 * (1 - cl((u - .985) / .015, 0, 1)); } return x; }); },
+  // 落ちてくる隕石（ステレオ）: 火の塊が空気を引き裂く、荒くはためく轟き
+  roar(sr, s, dur = 5) { return duo(s, (r, ch, q) => { const n = Math.round(sr * (dur + .5)), x = new Float32Array(n), A = new Sv(sr, 460, .5), B = new Sv(sr, 1500, .7), D = new Sv(sr, 4200, .6), V = new Sv(sr, 830, 3.5), L = new Sv(sr, 120, .7), H = new Sv(sr, 32), a = new Slow(sr, 62, r), b = new Slow(sr, 12, q), w = new Slow(sr, 2.2, q), br = new Slow(sr, 70, q); let c = 0; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, rg = Math.max(.1, .75 + .45 * a.next()), fl = Math.max(.2, .8 + .35 * b.next()), lw = w.next(); if (!(i & 15)) { A.set(460 * (1 + .2 * lw), .5); V.set(830 * (1 + .14 * lw), 3.5); }
+      A.run(z); B.run(z); D.run(z); V.run(z); L.run(br.next()); if (r() < 240 / sr) c = (.35 + r() * r() * 2) * (r() < .8 ? 1 : -1); c *= 1 - 520 / sr; H.run(Math.tanh((A.p * 1.7 * rg + B.p * .8 * rg + D.h * .16 + V.p * .34 + L.l * .34 + c * .75) * fl)); x[i] = H.h; } return loop(x, sr * .5 | 0); }); },
   // 折れる前の鉄とコンクリートのきしみ: 引っかかっては滑る力が、鉄骨を鳴らす
   groan(sr, s, dur = 6) { const r = rng(s), n = Math.round(sr * (dur + .5)), x = new Float32Array(n), M = [148, 231, 377, 612, 940].map(f => [f * (.92 + r() * .16), new Fil(sr)]), a1 = new Slow(sr, .55, r),
     a2 = new Slow(sr, 1.4, r), a3 = new Slow(sr, 13, r), H = new Fil(sr); let p = 0; for (let i = 0; i < n; i++) { const w = a1.next(), g = cl(w * .9 + .25, 0, 1.4), f = 46 + 34 * a2.next();
@@ -140,12 +114,15 @@ export const GEN = {
     M.forEach(([m, z], j) => { z.run(q * 60 + (r() * 2 - 1) * .05 * g, m * (1 + a2.v * .035), 14); v += z.p / (1 + j * .28); }); H.run(Math.tanh(v * 1.6), 70, .7); x[i] = H.h; }
     return norm(loop(x, sr * .5 | 0), .8); },
   // 爆風
-  gust(sr, s, dur = 2.2) { const r = rng(s), n = Math.round(sr * dur), x = new Float32Array(n), A = new Fil(sr), a = new Slow(sr, 7, r);
-    for (let i = 0; i < n; i++) { const t = i / sr; A.run(r() * 2 - 1, 230 + 900 * E(-t / .35), .7); x[i] = A.p * (1 - E(-t / .05)) * E(-t / .55) * Math.max(.1, .6 + .4 * a.next()); }
-    return fade(norm(x, .8), sr * .4 | 0); },
+  gust(sr, s, dur = 2.6) { return duo(s, (r, ch, q) => { const n = Math.round(sr * dur), x = new Float32Array(n), A = new Sv(sr), B = new Sv(sr, 2600, .7), a = new Slow(sr, 7, r), b = new Slow(sr, 40, r); for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, m = Math.max(.15, .8 + .4 * a.next()); if (!(i & 15)) A.set(210 + 1000 * E(-t / .30) + 50 * a.v, .7); A.run(z); B.run(z); x[i] = (A.p + B.p * .35 * E(-t / .25)) * (1 - E(-t / .04)) * E(-t / .60) * m * Math.max(.5, .95 + .2 * b.next()); } return fade(x, sr * .5 | 0); }); },
+  // 棟が地面に落ちて砕ける 9 秒（ステレオ）: 続けざまの重い着地 → コンクリートの擦れ合う轟き → 流れ落ちるがれき → 土ぼこりの風
+  slam(sr, s) { return duo(s, (r, ch, q) => { const n = Math.round(sr * 9), x = new Float32Array(n), W = [[0, 1], [.13 + .08 * q(), .75], [.34 + .1 * q(), .9], [.62 + .15 * q(), .6], [1.05 + .3 * q(), .5], [1.7 + .4 * q(), .3]], A = new Sv(sr), B = new Sv(sr), G = new Sv(sr, 1500, .8), D = new Sv(sr), K = new Sv(sr, 620, 2.2), H = new Sv(sr, 28), T = new Sv(sr, 9000, .6), a1 = new Slow(sr, 9, r), a2 = new Slow(sr, 34, r), a3 = new Slow(sr, 2, q), br = new Slow(sr, 55, q); let c = 0, k = 0; const ph = W.map(() => 0);
+      for (let i = 0; i < n; i++) { const t = i / sr, z = r() * 2 - 1, m = Math.max(.2, .8 + .4 * a1.next()), g = Math.max(.15, .8 + .5 * a2.next()), sl = Math.max(.3, .85 + .3 * a3.next()), en = (1 - E(-t / .05)) * E(-t / 1.9); let v = 0, e = 0; W.forEach(([o, w], j) => { const u = t - o; if (u < 0 || u > 1.6) return; ph[j] += TAU * (33 + 62 * E(-u / .05)) / sr; v += Math.sin(ph[j]) * w * E(-u / .22) * (1 - E(-u / .003)) * .62; e += w * E(-u / .11); });
+      if (!(i & 15)) { A.set(260 + 2600 * E(-t / .35), .6); B.set(420 + 380 * E(-t / 1.2) + 60 * a1.v, .8); D.set(520 + 900 * E(-t / 1.5), .5); } A.run(z); v += A.l * e * 1.9; B.run(z); v += B.p * 2.6 * en * m * g * sl; if (r() < (30 + 620 * E(-t / 1.4)) * (1 - E(-t / .15)) * E(-t / 2.6) / sr) c = (.3 + r() ** 3 * 2.6) * (r() < .5 ? -1 : 1); c *= 1 - 480 / sr; G.run(c * (.6 + z)); v += (G.p * 1.35 + G.l * .4) * sl;
+      if (r() < 26 * E(-t / 2.2) / sr) { k = .4 + r() * 1.5; K.set(280 + 900 * r(), 2.4); } k *= 1 - 60 / sr; K.run(z * k); v += K.p * .75; D.run(z); v += D.p * .75 * (1 - E(-t / .5)) * E(-t / 2.4) * m; H.run(T.run(Math.tanh(v * .85 + br.next() * .06 * en))); x[i] = H.h; } return fade(x, sr * 2.5 | 0); }); },
   // ── 放射熱線（どれもステレオ）──
   // ため 1.5 秒: 地の底のうなりが速く脈打ちながら高まり、空気が吸い込まれて帯電し、撃つ直前に一瞬だけ音が消える
-  xcharge(sr, s) { return duo(s, (r, ch, q) => { const D = 1.5, n = Math.round(sr * 1.62), x = new Float32Array(n), M = [[116, 7], [233, 8], [447, 9], [811, 11]].map(([f, k]) => new Sv(sr, f, k)), I = new Sv(sr), C = new Sv(sr, 4200, 1.2), G = new Sv(sr), H = new Sv(sr, 28), br = new Slow(sr, 90, r), a = new Slow(sr, 32, r), w = new Slow(sr, 5, q),
+  xcharge(sr, s, D = 1.5) { return duo(s, (r, ch, q) => { const n = Math.round(sr * (D + .12)), x = new Float32Array(n), M = [[116, 7], [233, 8], [447, 9], [811, 11]].map(([f, k]) => new Sv(sr, f, k)), I = new Sv(sr), C = new Sv(sr, 4200, 1.2), G = new Sv(sr), H = new Sv(sr, 28), br = new Slow(sr, 90, r), a = new Slow(sr, 32, r), w = new Slow(sr, 5, q),
       P = [311, 419, 587, 797, 1123], ph = P.map(() => q() * TAU); let sb = 0, pl = 0, c = 0, im = 0; for (let i = 0; i < n; i++) { const t = i / sr, u = Math.min(1, t / D), z = r() * 2 - 1, wv = w.next(), am = a.next(); if (!(i & 15)) { I.set(260 + 3600 * u ** 2.4, 1.5); G.set(130 + 520 * u * u, .8); }
       sb += TAU * (25 + 31 * u * u) / sr; pl += (6 + 44 * u ** 1.8) * (1 + .05 * wv) / sr; if (pl >= 1) { pl -= 1; im = 1; } im *= 1 - 320 / sr; let v = Math.sin(sb) * .34 * u ** 1.3; for (const m of M) { m.run(im * (3 + z * 1.6)); v += m.p * .72 * u ** 1.5; }
       G.run(br.next()); v += G.p * .55 * u ** 1.6 * (.45 + .9 * im); I.run(z); v += I.p * 1.7 * u ** 2.6 * (.75 + .25 * am); for (let j = 0; j < 5; j++) { ph[j] += TAU * P[j] * (1 + .75 * u ** 1.6) * (1 + .010 * wv + .006 * am) / sr; v += Math.sin(ph[j]) * .11 * u ** 3.2 * (.5 + .7 * Math.abs(am)) * (.4 + im); }
@@ -176,9 +153,9 @@ export const GEN = {
       const e = u ** 1.7 * (t > D ? E(-(t - D) / .045) : 1), y = Math.max(.35, .85 + .3 * am); A.run(z); B.run(z); V.run(z); L.run(br.next()); if (r() < 70 * u / sr) c = .3 + r() * r() * 1.4; c *= 1 - 420 / sr; G.run(z * c); const o = t - D - .03; let v = (A.p * 1.7 * y + B.p * .55 * y + V.p * .42 + L.l * .30 + G.p * .9) * e; if (o > 0) { p += TAU * (27 + 38 * E(-o / .09)) / sr; v += Math.sin(p) * 1.05 * E(-o / .36) * (1 - E(-o / .006)); } H.run(Math.tanh(v)); x[i] = H.h; } return fade(x, sr * .4 | 0); }); },
   // 火の嵐: 遠くで燃え続ける街の、低い風と炎
   xstorm(sr, s) { return duo(s, (r, ch, q) => { const n = Math.round(sr * 9), x = new Float32Array(n), A = new Sv(sr, 85, .8), B = new Sv(sr), C = new Sv(sr, 1700, 1.4), H = new Sv(sr, 30), br = new Slow(sr, 60, q), a = new Slow(sr, .8, q), b = new Slow(sr, 4.5, r); let c = 0; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = Math.max(.25, .75 + .35 * a.next()), k = Math.max(.2, .7 + .35 * b.next()); if (!(i & 15)) B.set(270 + 60 * a.v, .5); A.run(br.next()); B.run(z); if (r() < 5 / sr) c = r() ** 3 * 2.2 + .1; c *= 1 - 420 / sr; C.run(z * c); H.run(Math.tanh(A.l * .28 * m + B.p * 1.0 * m * k + C.p * .7)); x[i] = H.h; } return loop(x, sr); }); },
-  // 雨: 大粒の打つ音と、まわり全体のざあっという音
-  xrain(sr, s) { return duo(s, (r, ch, q) => { const n = Math.round(sr * 6.5), x = new Float32Array(n), A = new Sv(sr, 1900, .5), B = new Sv(sr, 420, .6), a = new Slow(sr, .9, q); for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = .85 + .12 * a.next(); A.run(z); B.run(z); x[i] += (A.h * .10 + A.p * .16 + B.p * .10) * m; }
-      for (let k = 0, N = 6.4 * 420; k < N; k++) { const o = r() * (n - 1200) | 0, f = 900 * 6 ** r(), g = r() ** 4 * .75 + .04, d = sr * (.0012 + .004 * r() * r()); for (let i = 0; i < 1000; i++) x[o + i] += Math.sin(TAU * f * i / sr) * g * E(-i / d) * Math.min(1, i / 6); } return loop(x, sr * .5 | 0); }); },
+  // 雨（ステレオ）: 途切れない「ザーッ」という面の音に、地面を打つ細かな粒立ちを薄く重ねる。音程のある音は使わない（雫に聞こえるため）
+  xrain(sr, s) { return duo(s, (r, ch, q) => { const n = Math.round(sr * 9), x = new Float32Array(n), h = new Sv(sr, 900, .6), l = new Sv(sr, 7500, .55), b = new Sv(sr, 3000, .5), lo = new Sv(sr, 420, .6), g = new Sv(sr, 3800, .55), a = new Slow(sr, .5, q), a2 = new Slow(sr, 3, r); let c = 0; for (let i = 0; i < n; i++) { const z = r() * 2 - 1, m = 1 + .07 * a.next() + .04 * a2.next();
+      h.run(z); l.run(h.h); b.run(z); lo.run(z); c *= .82; if (r() < 2600 / sr) c += (r() * 2 - 1) * (.25 + 1.1 * r() ** 4); g.run(c); x[i] = (l.l * .62 + b.p * .42 + lo.l * .30 + g.p * .55) * m; } return loop(x, sr); }); },
   // 屋外の残響（建物に囲まれた広場）: まばらな反射のあと、低い音ほど長く残る
   space(sr, s, dur = 2.6) { const r = rng(s), n = Math.round(sr * dur), x = new Float32Array(n), A = new Fil(sr); for (let i = 0; i < n; i++) { const t = i / sr, d = cl((t - .015) / .25, .03, 1);
     x[i] = A.run(r() < d * .6 ? r() * 2 - 1 : 0, 5200 * E(-t / .55) + 320, .6) * E(-t / .52) * (t < .012 ? 0 : 1); } return norm(x, .5); }
@@ -217,7 +194,7 @@ export class Sound {
   // よく使う音を、別の糸（Worker）で先に作っておく。間に合わなかった音は、でき次第鳴らす（.5 秒より遅れたら鳴らさない）。Worker が使えなければ、その場で作る
   async warm() {
     if (!this.c || this.wk || this.nowk) return; const L = [['near', 0], ['far', 0], ['xcharge', 0], ['xhit', 0], ['xbeam', 0], ['xvoid', 0], ['xnuke', 0], ['near', 1], ['near', 2], ['gust', 0], ['glass', 0], ['glass', 1], ['glass', 2], ['pour', 0, .3, 3], ['pour', 1, .3, 3],
-      ['far', 1], ['glass', 0, 260, 3], ['glass', 1, 260, 3], ['fire', 0], ['wood', 0, 1], ['wood', 1, 1], ['wood', 2, 1], ['leaves', 0], ['leaves', 1], ['beam', 0], ['charge', 0], ['shell', 0], ['roar', 0],
+      ['far', 1], ['slam', 0], ['slam', 1], ['glass', 0, 260, 3], ['glass', 1, 260, 3], ['fire', 0], ['wood', 0, 1], ['wood', 1, 1], ['wood', 2, 1], ['leaves', 0], ['leaves', 1], ['beam', 0], ['charge', 0], ['shell', 0], ['roar', 0],
       ['rumble', 0], ['groan', 0], ['snap', 0], ['snap', 1], ['snap', 2], ['xsuck', 0], ['xstorm', 0], ['xrain', 0]]; for (const z of [.03, .07, .16, .4, .9]) for (let i = 0; i < 4; i++) L.push(['stone', i, z]);
     try { const w = this.wk = new Worker(new URL('./sound.js', import.meta.url), { type: 'module' }); w.onmessage = e => { const [id, x] = e.data, b = this.buf[id] ||= this.wrap(x), W = this.pend[id];
       if (W) { delete this.pend[id]; for (const o of W) this.begin(o, b); } }; w.onerror = () => { this.wk = null; this.nowk = true; this.pend = {}; };
@@ -259,13 +236,17 @@ export class Sound {
       for (const o of this.live) if (o.lop || o.far !== 1) this.set(o, this.dist(o.p), .06); }
   }
   room(n) { return this.live.length < n; }                                                                                                  // 同時に鳴らす数の上限
-  boom({ p, power = 1, delay = 0, seed = 0 }) {
+  boom({ p, power = 1, delay = 0, seed = 0, mass = false }) {
     if (!this.c) return; p = [...p]; this.later(p, () => {
       // 核爆発と同じ時に鳴る小さな爆発は、奥に退かせる（重ねると濁り、抑えが働いて平らに割れるため）
       if (power < 9 && this.c.currentTime < (this.hug || 0)) { const w = Math.sqrt(power), d = this.dist(p); if (this.room(30)) this.voice(this.get('far', (seed >>> 0) % 2), p, { g: .34 * w * cl(.5 + d / 120, 0, 1), rate: .85, ref: 40 * w, wet: .3, lp: .5 }); return; }
       if (power < 9 && this.c.currentTime < (this.big || 0)) power *= .16;      // 核爆発のあとに棟が落ちる音は、余韻より前に出さない
       const K = Sound.K, d = this.dist(p), w = Math.sqrt(power), kn = cl(1.25 - d / 130, 0, 1), i = (seed >>> 0) % 3, rate = cl(1.18 - .20 * w, .62, 1.35) * (.95 + (seed * 37 % 10) * .01),
-        loud = this.gain(d, 40 * w) * w; if (loud > .25) this.duck(cl(loud, 0, 1)); if (kn > .02) this.voice(this.get('near', i), p, { g: 3.2 * w * kn, rate, ref: 40 * w, wet: .16, lp: 1.3, top: true });
+        loud = this.gain(d, 40 * w) * w; if (loud > .25) this.duck(cl(loud, 0, 1));
+        if (mass) { this.voice(this.get('slam', i % 2), p, { g: 1.35 * w, rate: cl(1.22 - .14 * w, .8, 1.1), ref: 55 * w, wet: .22, lp: 1.6, top: true }); return; }      // 棟が落ちた音
+        // 隕石などの大きな一撃は、長く轟く専用の音で
+        if (power >= 2.5) { this.voice(this.get('xnuke', 0), p, { g: 1.0 * Math.sqrt(power / 3), rate: 1.24, ref: 110, wet: .16, lp: 1.9, top: true }); this.dip(.30, 1.3); if (d < 13 * w) this.daze(cl(1.3 - d / (13 * w), 0, 1)); return; }
+        if (kn > .02) this.voice(this.get('near', i), p, { g: 3.2 * w * kn, rate, ref: 40 * w, wet: .16, lp: 1.3, top: true });
         this.voice(this.get('far', i % 2), p, { g: 1.25 * w * cl(.35 + d / 120, 0, 1.1) * K.tail, rate: rate * .95, ref: 60 * w, wet: .36, lp: .7, top: true });
         if (d < 60 * w) this.voice(this.get('gust', 0), p, { g: .5 * w * cl(1 - d / (60 * w), 0, 1), ref: 14, wet: .1, at: .02 });
       this.echo(p, d, w, i); if (d < 13 * w) this.daze(cl(1.3 - d / (13 * w), 0, 1));
@@ -315,15 +296,15 @@ export class Sound {
     this.voice(this.get('xnuke', 0), p, { g: 1.15 * w, ref: 190 * w, wet: .16, lp: 2.2, top: true }); if (d < 90 * w) { const k = 1 - d / (90 * w), f = this.air.frequency; f.cancelScheduledValues(h); f.setValueAtTime(20000, h + 1.1); f.linearRampToValueAtTime(20000 - 17600 * Math.sqrt(k), h + 1.9); f.setTargetAtTime(20000, h + 3.2, 1.3); } }); }
   suck({ p }) { if (!this.c) return; this.voice(this.get('xsuck', 0), [...p], { g: .95, ref: 130, wet: .2, lp: 2.4, top: true }); }
   storm({ p }) { return this.hold('xstorm', p, { must: 1, g: .30, ref: 150, wet: .1, lp: 2 }, 2.5); }
-  rain() { const v = this.hold('xrain', this.ear, { must: 1, g: .75, ref: 40, wet: .05, lp: 4 }, .6); return { ...v, power: k => { v.move(this.ear); v.power(k); } }; }
+  rain() { const v = this.hold('xrain', this.ear, { must: 1, g: .20, ref: 40, wet: .05, lp: 4 }, .6); return { ...v, power: k => { v.move(this.ear); v.power(k); } }; }
   wind({ p, power = 1, delay = 0 }) { if (!this.c) return; p = [...p]; this.later(p, () => this.voice(this.get('gust', 0), p, { g: .7 * power, ref: 20, wet: .1 }), delay); }
   // 続く音
   hold(k, p, o, tin = .15) { const N = { move() { }, power() { }, stop() { } }; if (!this.c || !o.must && !this.room(34)) return N;
     const v = this.voice(this.get(k, 0), p, { ...o, g: 0, lop: true, lo: this.n * .37 }), S = this; let g = o.g; v.g = g; v.v.gain.value = 0; S.set(v, S.dist(p), tin);
     return { move(q) { v.p = [...q]; }, power(x) { v.g = g * x; S.set(v, S.dist(v.p), .08); }, stop(t = .4) { if (v.dead) return; v.g = 0; v.lop = false; const h = S.c.currentTime;
     v.v.gain.cancelScheduledValues(h); v.v.gain.setTargetAtTime(0, h, t / 3); try { v.s.stop(h + t * 2); } catch { } v.end = h + t * 2; } }; }
-  fire({ p, r = 1 }) { return this.hold('fire', p, { g: 3 * cl(.22 + r * .16, .1, 1), rate: cl(1.25 - r * .09, .6, 1.3), ref: 5 + r * 2, wet: .12 }, .5); }
-  beam({ p }) { return this.hold('beam', p, { g: .85, ref: 40, wet: .3 }, .05); }
+  fire({ p, r = 1 }) { return this.hold('fire', p, { g: 4.6 * cl(.22 + r * .16, .1, 1), rate: cl(1.25 - r * .09, .6, 1.3), ref: 5 + r * 2, wet: .12 }, .5); }
+  beam({ p }) { if (this.c) this.voice(this.get('xhit', 0), [...p], { g: .42, rate: 1.6, ref: 40, wet: .3, top: true }); return this.hold('beam', p, { must: 1, g: .62, ref: 40, wet: .22 }, .04); }
   rumble({ p, power = 1 }) { if (this.c && this.c.currentTime < (this.big || 0)) power *= .22; return this.hold('rumble', p, { g: 1.1 * power, ref: 400, wet: .1 }, .5); }
   meteor({ p }) { return this.hold('roar', p, { g: 1.3, ref: 60, wet: .3 }, .3); }
   groan({ p, power = 1 }) { return this.hold('groan', p, { g: .7 * power, ref: 25, wet: .4 }, .4); }

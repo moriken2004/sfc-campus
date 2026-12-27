@@ -546,7 +546,7 @@ export class Show {
     // 地面に届いたとき: つぶれた階から押し出された空気が、土ぼこりを四方へはわせ、上へ立ちのぼる
     else if (k === 'land') {
       const t = W.dir, off = X.mode === 'topple' ? H * .5 : 0, o = [c[0] + t[0] * off, c[1] + t[1] * off, base], R = Math.min(34, q.r * .62), n = this.low ? 14 : 26, w = cl(H / 14, .5, 1.6); W.m?.power(3);
-        this.at(1.2, () => W.m?.stop(4)); W.g?.stop(2); S.boom({ p: mid, power: 2.4 * w, seed: X.seed }); S.rubble({ p: mid, m: 2300, v: 13, n: 40 }); this.jolt(mid, 2.6 * w, 2.6);
+        this.at(1.2, () => W.m?.stop(4)); W.g?.stop(2); S.boom({ p: mid, power: 2.4 * w, seed: X.seed, mass: true }); S.rubble({ p: mid, m: 2300, v: 13, n: 40 }); this.jolt(mid, 2.6 * w, 2.6);
         this.do('shock', 'wave', { p: mad(o, up, 1), v: 150, r: 60, power: .5, dust: mul(dc, .9) });
       for (let i = 0; i < n; i++) { const a = i / n * 6.283 + r() * .2, s = [Math.cos(a), Math.sin(a), 0], p = mad(o, s, R * (.75 + r() * .35)), g = this.floor(mad(p, up, 6), 30);
         this.puff({ kind: 'crawl', p: [p[0], p[1], (g ? g.z : base) - .1], r: 3.6 + r() * 3.4, t: 13 + r() * 9, v: mul(s, (11 + r() * 8) * w), drag: .7, delay: r() * .35, col: dc, dens: .85, grow: 1.7,
