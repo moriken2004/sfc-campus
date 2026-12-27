@@ -32,7 +32,8 @@ void main(){ vec3 rd=normalize(vW-cameraPosition), oc=uC-cameraPosition; float t
   float tn=tc-sqrt(max(.6400-b*b,0.))*uR; if(uSh>.001&&b<.81&&tn>.2){ vec3 n=(cameraPosition+rd*tn-uC)/(uR*.80); float tr=texture(uNz,n*.9+uSd).r*.6+texture(uNz,n*2.6).r*.4; sa=smoothstep(.80,.80-max(fwidth(b)*1.5,.004),b)*smoothstep(.3,-.3,tn-dS)*smoothstep(1.-uSh-.10,1.-uSh+.06,mix(tr*1.3,1.1,step(.999,uSh))); if(sa>.001) sn=skin(n,rd,dot(n,-rd)); }
   if(sa<.995) for(int i=0;i<NS;i++){ if(float(i)>=uNs) break; vec3 p=(cameraPosition+rd*(t0+(float(i)+uJ.x+uJ.y*j)*st)-uC)/uR; if(dot(p,p)>B*B) continue; vec3 f=field(p,1.); float d=f.x*uDis; if(d<.01) continue;
    float te=uHot*(.34+1.25*smoothstep(.0,.42,f.y)+2.3*(.50-f.z)*uAmp), al=1.-exp(-d*sg), so=field(p+uSunD*.13,0.).y; vec3 em=ramp(te);
-   vec3 cl=mix(vec3(.050,.044,.040),vec3(.105,.086,.070),smoothstep(.1,-.9,p.z)*.8+.2*uTor), li=cl/3.14159*(uSunC*exp(-max(so,0.)*9.)*1.1+mix(uAmbD,uAmbU,.5+.5*clamp(p.z+.2,-1.,1.)));
+   vec3 cl=mix(vec3(.050,.044,.040),vec3(.074,.063,.055),smoothstep(.1,-.9,p.z)*.8+.2*uTor), li=cl/3.14159*(uSunC*exp(-max(so,0.)*9.)*1.1+mix(uAmbD,uAmbU,.5+.5*clamp(p.z+.2,-1.,1.)));
+   li*=mix(1.,mix(.38,1.30,smoothstep(.22,.62,f.z)),.35+.65*uTor);      // 粒の谷は暗く
    li+=cl*vec3(1.,.32,.06)*uHot*1.6*smoothstep(-.35,.30,f.y);      // 奥の火が、すすを内から照らす
    c+=T*al*(em+li); T*=1.-al; if(T<.02) break; } }
  c=mix(c,sn,sa); T*=1.-sa;
@@ -141,7 +142,7 @@ export class Breath {
   rain(p, G) {
     const S = this.s, M = S.map, w0 = U.uWet.value, r0 = U.uRain.value; this.Rn?.(); this.Rn = () => { M.fall?.black(0); U.uWet.value = w0; U.uRain.value = r0; S.post.soot.value = 0; this.Rn = null; };
     if (M.state?.season === 'snow') return; S.each((dt, a) => { if (G !== S.gen) return true; const b = a - 16, e = S.eye(), k = sm(0, 7, b) * (1 - sm(48, 62, b)), n = 1 - sm(110, 170, Math.hypot(e[0] - p[0], e[1] - p[1])); if (b < 0) return false;
-      M.fall?.black(k * n); U.uWet.value = Math.max(w0, .75 * sm(3, 14, b) * (1 - sm(62, 95, b))); U.uRain.value = Math.max(r0, .7 * k); S.post.soot.value = .85 * sm(4, 40, b) * (S.low ? 1 - sm(85, 110, b) : 1); if (b > 112) { U.uWet.value = w0; U.uRain.value = r0; return true; } });
+      M.fall?.black(k * n); U.uWet.value = Math.max(w0, .75 * sm(3, 14, b) * (1 - sm(62, 95, b))); U.uRain.value = Math.max(r0, .7 * k); S.post.soot.value = .62 * sm(4, 40, b) * (S.low ? 1 - sm(85, 110, b) : 1); if (b > 112) { U.uWet.value = w0; U.uRain.value = r0; return true; } });
   }
   // きのこ雲: 芯に火を残した柱が上り、傘は外へ巻きながら広がる
   cloud(p, { r, z, G }) {
@@ -155,6 +156,6 @@ export class Breath {
     if (this.Ht) { const H = this.Ht, k = P.heatK; H.a += dt; k.z = H.a; k.x = H.a > H.T ? 0 : sm(0, .5, H.a) * (.62 * Math.exp(-H.a / 7) + .52 * Math.exp(-H.a / 24)) * (1 - sm(H.T * .7, H.T, H.a)); if (H.a > H.T) this.Ht = null; }
     const B = this.B; if (B && this.m.visible) { const a = B.a += dt, W = B.wait, f = Math.max(0, a - W); u.uR.value = B.R * (1 - Math.exp(-a / .17)) * (1 + .07 * Math.min(a, 2) + .85 * (1 - Math.exp(-f / 12)) + .0022 * f); u.uC.value.set(B.c[0], B.c[1], B.c[2] + 3 * Math.min(a, 3) + 118 * B.z * (1 - Math.exp(-(f ** 1.5) / 34)) + .12 * f);
       const g = sm(W - .2, W + 4.5, a); u.uTor.value = g * .94; u.uRoll.value = 1.75 * (1 - Math.exp(-f / 5)); u.uAmp.value = .10 + .95 * sm(.9, W + .3, a); u.uSh.value = a < .10 ? 0 : a < W - .45 ? 1 : 1 - sm(W - .45, W + .45, a);      // 光が引くと、泡の浮いた琥珀色の膜が見え、やがて内側の炎が破って出る
-      u.uHot.value = 2.5 * Math.exp(-a / .55) + 1.35 * Math.exp(-Math.max(0, a - .5) / 3.4) + .30 * Math.exp(-a / 11); u.uBlue.value = Math.exp(-a * a / .16); u.uDis.value = 1 - sm(W + 110, W + 170, a); u.uNs.value = this.s.low ? a > 25 ? 16 : 22 : a > 25 ? 32 : 40; u.uFull.value = +(u.uC.value.distanceTo(this.s.cam.position) < u.uR.value * 2.1); u.uHalo.value = 3.4 * Math.exp(-a / .20) + .55 * Math.exp(-a / 1.6) + .7 * Math.exp(-((a - W) ** 2) / .3); if (a > W + 170) this.m.visible = false; }
+      u.uHot.value = 2.5 * Math.exp(-a / .55) + 1.35 * Math.exp(-Math.max(0, a - .5) / 3.4) + .30 * Math.exp(-a / 11); u.uBlue.value = Math.exp(-a * a / .16); u.uDis.value = 1 - sm(W + 110, W + 170, a); u.uNs.value = this.s.low ? a > 25 ? 16 : 22 : a > 25 ? 32 : 40; if (!this.s.low) u.uJ.value.set(a > 14 ? .2 : 0, a > 14 ? .6 : 1); u.uFull.value = +(u.uC.value.distanceTo(this.s.cam.position) < u.uR.value * 2.1); u.uHalo.value = 3.4 * Math.exp(-a / .20) + .55 * Math.exp(-a / 1.6) + .7 * Math.exp(-((a - W) ** 2) / .3); if (a > W + 170) this.m.visible = false; }
   }
 }

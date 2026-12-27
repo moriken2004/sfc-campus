@@ -84,7 +84,7 @@ vec4 melt(vec2 v,float z){ highp vec3 P=(uCw*vec4((v*2.-1.)*vec2(uHk.y/uNF.z,uHk
  vec3 g=vec3(1.,.09,.008)*1.1*smoothstep(.14,.46,t)+vec3(1.,.33,.04)*2.8*smoothstep(.42,.86,t)+vec3(1.,.68,.28)*5.5*smoothstep(.8,1.35,t)+vec3(1.,.9,.75)*6.*smoothstep(1.3,1.9,t); return vec4(g,smoothstep(.05,.45,k)*smoothstep(0.,.25,uHk.x)); }
 // 黒い雨のあと: 壁には縦の筋、地面にはまだらの黒いしみ
 float stain(vec2 v,float z){ highp vec3 P=(uCw*vec4((v*2.-1.)*vec2(uHk.y/uNF.z,uHk.y)*z,-z,1.)).xyz; float r=length(P-uHt.xyz); if(r>190.) return 0.; vec3 N=cross(dFdx(P),dFdy(P)); N/=max(length(N),1e-9); float w=1.-smoothstep(.35,.75,abs(N.z)); vec3 q=vec3(P.xy*mix(1.1,3.4,w),P.z*mix(1.1,.16,w));
- float n=vn(q)*.6+vn(q*2.7+3.)*.4; return uSt*smoothstep(190.,90.,r)*(.18+.72*smoothstep(.62-.22*uSt,.80-.16*uSt,n)); }
+ float n=vn(q)*.6+vn(q*2.7+3.)*.4; float g=vn(P*.09+7.); return uSt*smoothstep(190.,90.,r)*(.25+.55*smoothstep(.34,.80,n)*mix(.35,1.,smoothstep(.25,.7,g))); }
 float lz(vec2 u){ return uNF.x*uNF.y/(uNF.y-texture2D(tZ,u).r*(uNF.y-uNF.x)); }
 // 奥行きの近い所の値を重く見て、半分の描画面を元の大きさに戻す
 vec4 up(sampler2D t,vec2 u,float z){ vec2 s=vec2(textureSize(tH,0)), p=u*s-.5, f=fract(p); ivec2 i=ivec2(floor(p)), m=ivec2(s)-1; float W=0.; vec4 r=vec4(0.);
