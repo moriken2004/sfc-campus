@@ -47,6 +47,9 @@ vec3 ground(vec3 al,vec2 p,float px,float dist,out vec2 nd,out float low,out flo
  // 道: 縁のはっきりした舗装。縁には土と草が寄る。両わきと中央の白線は、所々かすれる
  float rn=road+(n1-.5)*.12, vk=smoothstep(-.18-mix(.10,.65,n4),-.02,rn); if(kd<3.5||kd>4.5) c=mix(c,mix(dirt*.8,gc,smoothstep(.3,.6,n2+gs*.3))*mix(1.,dg,.5),vk*.75*(1.-wood*.4)); rk=smoothstep(-.03-px*.5,.04+px*.5,rn);
  if(rk>0.){ vec3 ac=vec3(.106,.104,.101)*(.90+.20*c2)*(.95+.10*c1)*mix(1.,dt(p*1.4,3.,.49),.55)*mix(.80,1.,smoothstep(0.,.5,rn))*(.94+.12*step(.62,vn(p*.09+11.))); float mk=ln(road-.50,.075,px)*float((w0>>11)&1); if(ft.b<254.5){ vec2 o=p-(vec2(i0)+.5-768.); float an=fb.b/255.*3.14159265; mk=max(mk,ln((ft.b-127.)/63.+dot(o,vec2(-sin(an),cos(an))),.075,px)); } mk*=.86*smoothstep(.06,.30,n1*.5+.5*vn(p*1.3+60.)); ac=mix(ac,vec3(.52,.52,.50),mk); c=mix(c,ac,rk); nd*=1.-rk; low=mix(low,.12+.22*smoothstep(.55,.15,abs(abs((ft.b-127.)/63.)-.85)),rk); }
+ // 草地の株と起伏: 同じ草の模様を大きさ違いで重ね、株の影と穂の明るさを足す
+ if(gs>.15&&dist<320.&&rk<.9&&wood<.5){ vec3 u=texture(uDet,vec3(mat2(.8,.6,-.6,.8)*p/5.9,5.)).rgb, w=texture(uDet,vec3(mat2(.6,-.8,.8,.6)*p/14.3,5.)).rgb; float k=gs*(1.-rk)*smoothstep(320.,120.,dist), tu=clamp((u.r-.5)*1.5+(w.r-.5)*1.0,-.55,.6), cl=smoothstep(.55,.80,vn(p*.16+17.)*.65+w.r*.35);
+  c*=1.+tu*k; c=mix(c,c*(win?vec3(1.12,1.04,.86):vec3(1.30,1.12,.72)),cl*k*.55); c*=1.-.28*k*smoothstep(.42,.20,u.r)*smoothstep(.02,.0,px-.08); nd+=((u.gb*2.-1.)*.55+(w.gb*2.-1.)*.40)*k; low=mix(low,clamp(low+tu*.8,0.,1.),k); }
  if(dist<45.){ vec2 t=(texture(uDet,vec3(p/1.7,rk>.5?3.:gs>.5?5.:7.)).gb*2.-1.); nd+=t*.55*smoothstep(45.,5.,dist)*(1.-.6*rk); }
  return c; }
 void main(){ vec3 N=normalize(vN); vec2 p=vW.xy; float m=max(abs(p.x),abs(p.y)), r=length(p), dist=distance(vW,cameraPosition), px=max(length(dFdx(p)),length(dFdy(p))), low=0., rk=0.; vec3 a=pow(texture2D(tN,(p+768.)/1536.).rgb,vec3(2.2)), b=pow(texture2D(tM,(p+2560.)/5120.).rgb,vec3(2.2)), c=pow(texture2D(tO,(p+6144.)/12288.).rgb,vec3(2.2)); px=min(px,40.);
