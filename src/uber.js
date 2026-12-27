@@ -2,7 +2,7 @@
 import * as T from '../lib/three.module.min.js';
 
 export const U = {   // 全部の面で共有する値
-  uTab: { value: null }, uDet: { value: null }, uGrime: { value: null }, uTop: { value: null }, uGnd: { value: null },
+  uTab: { value: null }, uDet: { value: null }, uGrime: { value: null }, uTop: { value: null }, uGnd: { value: null }, uRoad: { value: new T.DataTexture(new Uint8Array(4), 1, 1) },
   uTopBox: { value: new T.Vector4(-350, -270, 480, 540) }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uLamp: { value: 0 }, uNite: { value: 0 }, uTime: { value: 0 }, uAmb: { value: new T.Vector3(1, 1, 1) },
   uGrass: { value: new T.Vector3(1, 1, 1) }, uDyn: { value: null }, uDynM: { value: new T.Matrix4() }, uDynOn: { value: 0 }, uHaze: { value: new T.Vector4(.6, .7, .8, .00004) }, uPics: { value: null }, uPicE: { value: 1 }, uRoom: { value: 1 }
 };
@@ -92,7 +92,7 @@ vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTop
 `;
 
 export const HEAD = /* glsl */`
-uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uNite, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
+uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM, uRoad; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uNite, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
 float lawnTex(vec3 wp,vec3 n){ vec2 pq=n.z<.5?vec2(dot(wp.xy,normalize(vec2(-n.y,n.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; return mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); }      // 芝の葉の濃淡
 uniform sampler2D uDyn; uniform mat4 uDynM; uniform float uDynOn;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
@@ -101,6 +101,15 @@ vec3 h33(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); ret
 vec2 topUV(vec2 p){ return (p-uTopBox.xy)/uTopBox.zw; }
 // 真上から見た面の高さと比べ、空が見えるか（雨・雪が当たるか）を返す
 float openSky(vec3 p){ vec2 t=topUV(p.xy); if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return 1.; vec2 e=vec2(.42)/uTopBox.zw; float h=min(texture2D(uTop,t).r,min(min(texture2D(uTop,t+vec2(e.x,0.)).r,texture2D(uTop,t-vec2(e.x,0.)).r),min(texture2D(uTop,t+vec2(0.,e.y)).r,texture2D(uTop,t-vec2(0.,e.y)).r))); return smoothstep(.65,.15,h-p.z); }
+// 雪の日の道（tools/web_snow.py の地図）: x 路面が出ている割合, y 雪の汚れ, z 踏み固められた割合
+vec3 roadSn(vec3 p){ vec2 u=topUV(p.xy); if(u.x<0.||u.y<0.||u.x>1.||u.y>1.) return vec3(0.); vec2 k=texelFetch(uRoad,ivec2(u*vec2(textureSize(uRoad,0))),0).ba*255.; if(k.x<1.||abs(p.z-k.y*.25+20.)>.5) return vec3(0.);
+ vec2 d=textureLod(uRoad,u,0.).rg*8.5; vec3 a=clamp((texture2D(uGrime,p.xy/2.3).rgb-vec3(0.498,0.086,0.506))*vec3(5.73,3.21,2.10),-1.,1.), b=clamp((texture2D(uGrime,p.xy/27.+.37).rgb-vec3(0.498,0.086,0.506))*vec3(5.73,3.21,2.10),-1.,1.); float f=a.g*.6+a.b*.4, wb=b.r*.35, hw=max(d.y,.3);
+ // 人の道: まん中を 1 本、広い所は何本か
+ if(k.x<127.5){ float t=abs(hw>2.6?mod(d.x+wb*2.,3.4)-1.7:hw-d.x+wb*.5), pk=smoothstep(.70,.30,t+f*.14)*(hw>2.6?smoothstep(-.5,.2,b.g):1.); return vec3(pk*smoothstep(-.1,.7,f+b.g*.8)*.8,pk*.5,pk); }
+ // 車の道: 車線ごとに 2 本の轍。その間は踏まれて灰色になった雪、路肩は白いまま
+ bool lot=k.x<200.&&hw>1.7; float n=max(1.,floor(hw/3.3+.5)), lw=hw/n, t=hw<2.7?abs(hw-d.x+wb*.4):abs(mod(d.x+wb*.4,lw)-lw*.5); if(lot) t=abs(d.x-min(5.6,hw*.72)+wb*1.5);
+ float w=.24+.05*b.g, e=abs(t-.74)+f*.045, tr=smoothstep(w+.12,w-.06,e), in_=smoothstep(1.30,.95,t+f*.10); if(lot){ float g=smoothstep(-.75,-.1,b.g); return vec3(tr*(.62+.38*f)*g,max(in_*.55*g,smoothstep(.1,.8,b.b)*.30),in_*g); }
+ float ch=k.x<235.?1.:0., pt=smoothstep(.15,.75,f*.55+b.b*.55+ch*.35)*in_; return vec3(clamp(max(tr*(1.08+.16*f),pt*.9),0.,1.),max(in_*(.80+.15*f),smoothstep(1.75,1.2,t)*.35),in_); }
 // 雨の輪
 vec2 ripple(vec2 p, float t){ vec2 s=vec2(0.); for(int k=0;k<2;k++){ float c=k==0?.21:.13; vec2 q=p/c+vec2(.37,.11)*float(k), i=floor(q); vec3 r=h32(i+float(k)*17.); float a=fract(t*(k==0?1.55:2.3)+r.x); vec2 d=(fract(q)-.5-(r.yz-.5)*.4)*c; float l=length(d)+1e-5, w=l-a*c*.42; s+=d/l*cos(w*571.)*(1.-a)*smoothstep(.012,0.,abs(w))*.42; } return s; }
 `;
@@ -228,7 +237,8 @@ const SURF = /* glsl */`
 #endif
   if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):0.)); gB=vec3(.8); }
   if(uWet>0.){ float up=smoothstep(.25,.8,N0.z); float side=(.12+.45*g1.r)*smoothstep(0.,.6,1.-abs(N0.z)); gWet=mix(side*.8,1.,up)*gOpen*uWet; float flat_=smoothstep(.985,.9985,N0.z); gPd=(kind==4.?0.:1.)*flat_*gOpen*smoothstep(.59-.22*uWet,.46-.22*uWet,g1.b*.6+g2.b*.4)*step(.2,uWet)*uWet; float dk=gWet*por; gB=mix(gB,gB*gB*1.15,.5*dk)*(1.-.28*dk); gR=mix(gR,.22,gWet*.75); gR=mix(gR,.02,gPd); gN=normalize(mix(gN,N0,max(gPd,gWet*.35))); gB*=1.-.45*gPd; if(uRain>0.&&dist<45.){ vec2 w=ripple(wp.xy,uTime)*gPd*uRain*smoothstep(45.,8.,dist); gN=normalize(gN+vec3(w,0.)); } }
-  if(uSnow>0.){ float e=(g1.r-.5)*.5+(g2.r-.5)*.4; gSn=smoothstep(.46,.70,Np.z+e*.30)*gOpen*smoothstep(0.,.25,uSnow-(.5-g2.b)*.35); gB=mix(gB,vec3(.86,.885,.92),gSn); gR=mix(gR,.62,gSn); gM*=1.-gSn; gE*=1.-gSn; vec2 k=(texture2D(uGrime,wp.xy/3.1).rg-texture2D(uGrime,wp.xy/3.1+.013).rg)*.30+(texture2D(uGrime,wp.xy/19.).rg-texture2D(uGrime,wp.xy/19.+.02).rg)*.45; gN=normalize(mix(gN,normalize(N0+vec3(k,0.)),gSn)); }
+  if(uSnow>0.){ float e=(g1.r-.5)*.5+(g2.r-.5)*.4; gSn=smoothstep(.46,.70,Np.z+e*.30)*gOpen*smoothstep(0.,.25,uSnow-(.5-g2.b)*.35); vec3 rs=N0.z>.8&&kind!=2.&&gSn>0.?roadSn(vWP):vec3(0.); gB*=1.-.42*rs.x; gR=mix(gR,.24,rs.x*.75); gSn*=1.-rs.x; gB=mix(gB,mix(vec3(.86,.885,.92),vec3(.30,.302,.30),clamp((rs.y+rs.x*.6)*(.80+.5*(g2.b-.4)),0.,.92)),gSn); gR=mix(gR,.62,gSn); gM*=1.-gSn; gE*=1.-gSn; vec2 k=(texture2D(uGrime,wp.xy/3.1).rg-texture2D(uGrime,wp.xy/3.1+.013).rg)*.30+(texture2D(uGrime,wp.xy/19.).rg-texture2D(uGrime,wp.xy/19.+.02).rg)*.45; gN=normalize(mix(gN,normalize(N0+vec3(k*(1.-.5*rs.z),0.)),gSn));
+    if(dist<60.){ float hs=.05*(1.-rs.x)*(1.-.35*rs.z); vec3 q1=dFdx(wp), q2=dFdy(wp), c1=cross(q2,gN), c2=cross(gN,q1); float dt=dot(q1,c1); vec3 gd=sign(dt)*(dFdx(hs)*c1+dFdy(hs)*c2)/max(abs(dt),1e-7); float gl=length(gd); gN=normalize(gN-gd*min(1.,.7/max(gl,1e-4))*step(1e-5,max(rs.y,rs.x))*smoothstep(60.,30.,dist)); } }
 #ifdef WATER
   { float t=uTime; vec2 p=wp.xy; vec3 m1=texture2D(uGrime,p/27.+t*.0021).rgb, m2=texture2D(uGrime,p/61.-t*.0013).rgb; float wn=(.25+1.1*smoothstep(.25,.8,m1.b*.5+m2.b*.5))*(.55+.45*uWind); vec2 w=vec2(0.); float px_=max(length(dFdx(p)),length(dFdy(p))); for(int k=0;k<5;k++){ float a=float(k)*1.9+.6, f=2.3*pow(1.72,float(k)); vec2 d=vec2(cos(a),sin(a)); w+=d*cos(dot(p,d)*f+t*sqrt(9.8*f)*.55+float(k)*2.1+(m1.r-.5)*9.)*.0105*pow(.80,float(k))*clamp(1.5-f*px_*.5,0.,1.); } w*=wn; w*=mix(1.,.35,smoothstep(20.,120.,dist)); if(uRain>0.) w+=ripple(p,t)*uRain*.8*smoothstep(55.,8.,dist);/*カモ*/ vec3 dk_=vec3(0.); if(uDkOn>0.){ vec2 u_=(p-uDkBox.xy)/uDkBox.zw, b_=smoothstep(vec2(0.),vec2(.02),u_)*smoothstep(vec2(0.),vec2(.02),1.-u_); dk_=texture2D(uDkW,u_).xyz*b_.x*b_.y*step(abs(wp.z-uPoolZ),.3); w+=dk_.xy*1.6; }/*カモここまで*/ gN=normalize(vec3(w,1.)); gB=mix(vec3(.0150,.0200,.0135),vec3(.0205,.0258,.0172),m2.b); gR=.04; gVis=max(gVis,.55);/*カモ*/ if(dk_.z>.002){ float n_=(texture2D(uGrime,p*.9+t*.02).r+texture2D(uGrime,p*2.7-t*.03).g-1.)*1.7+.5, z_=min(dk_.z,1.)*.95, k_=smoothstep(1.-z_,1.35-z_,n_); gB=mix(gB,vec3(.58,.62,.62),k_*.8); gR=mix(gR,.6,k_); }/*カモここまで*/
     if(uReflOn>.5&&uReflOn<1.5&&abs(wp.z-uPoolZ)<.3){ vec3 V=normalize(cameraPosition-wp); float c0=max(dot(gN,V),0.), F=.02+.98*pow(1.-c0,5.); vec4 q=uReflM*vec4(wp,1.); vec2 uvr=q.xy/q.w+gN.xy*vec2(1.,2.2)*.55*min(1.,12./dist+.25); vec3 rf=vec3(0.); for(int k=-2;k<=2;k++) rf+=texture2D(uRefl,clamp(uvr+vec2(0.,float(k)*.0035*wn),.001,.999)).rgb*.2; gE+=rf*F; } }
