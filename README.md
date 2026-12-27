@@ -31,6 +31,17 @@
 
 スマートフォンでは、左下の丸で動き、画面をなぞって見回す。右下に「視点」「飛ぶ」「跳ぶ」のボタンがある。季節・天気・時刻は、左上の表示をたたくと開く。演出は、選んでから狙う所をたたく。
 
+## 3D のファイル
+
+CG や映像、ゲームに使える形で、構内の 3D モデルを [Releases](https://github.com/moriken2004/sfc-campus/releases/tag/3d-v1) に置いてある。
+
+| ファイル | 中身 |
+|---|---|
+| [`SFC_campus_blender.zip`](https://github.com/moriken2004/sfc-campus/releases/download/3d-v1/SFC_campus_blender.zip)（約 980 MB） | Blender 5.1 のファイルと絵。建物・室内・道・木と草 |
+| [`SFC_campus_gltf.zip`](https://github.com/moriken2004/sfc-campus/releases/download/3d-v1/SFC_campus_gltf.zip)（約 50 MB） | glTF（.glb）。見た目用と当たり判定用 |
+
+この 2 つは [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)。「SFC 3D（moriken2004）https://github.com/moriken2004/sfc-campus　CC BY 4.0」と書けば、直して使うのも商用も自由。元にした地図の出典も、zip の中の NOTICE.md から添える。
+
 ## 手元で動かす
 
 ```bash
