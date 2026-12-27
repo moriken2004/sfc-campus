@@ -5,18 +5,24 @@ import { loadMap } from './map.js';
 import { Eye } from './eye.js'; import { CMP } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
 const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
 const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
+// 記憶の少ない電話: 小さい絵で開く。開いている間 4 秒ごとに時刻を書き、閉じるか隠れると消す。残っていれば、前は途中で落ちたということなので、次は 1 段軽くする（1: 絵と影を小さく、2: 画面も粗く）
+let lite = +Q.get('lite') || 0; if (quality === 'low' && !Q.has('lite') && !Q.has('shot')) try {
+  const L = localStorage, t = Date.now(), a = Math.min(screen.width, screen.height), b = Math.max(screen.width, screen.height); if (navigator.deviceMemory <= 3 || /iPhone|iPad|Macintosh/.test(navigator.userAgent) && (b < 740 || b === 896 && devicePixelRatio < 3 || a === 768 || a === 810)) lite = 1;
+  const [k, d] = (L.sfcLite || '0,0').split(',').map(Number); if (t - d < 12096e5) lite = Math.max(lite, k); if (t - (+L.sfcUp || 0) < 9e4) { lite = Math.min(2, lite + 1); L.sfcLite = lite + ',' + t; }
+  const beat = () => { if (!document.hidden) L.sfcUp = Date.now(); }, off = () => { delete L.sfcUp; }; beat(); setInterval(beat, 4000); addEventListener('pagehide', off); addEventListener('pageshow', beat); document.addEventListener('visibilitychange', () => document.hidden ? off() : beat());
+} catch { }
 // 葉の縁は透明度で塗る点の数を決める。透明度つきの描画面だと、縁からページの地の色がのぞく
-const cx = $('#c').getContext('webgl2', { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+const cx = $('#c').getContext('webgl2', { alpha: false, antialias: lite < 2, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
 lean(cx);
 const R = new T.WebGLRenderer({ canvas: $('#c'), context: cx, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
-  R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
+  R.setPixelRatio(Math.min(devicePixelRatio, [1.5, 1.25, 1][lite])); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
 // Blender 版と同じ見え方にする: AgX に、対比をやや強めた現像
 T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',
   'vec3 CustomToneMapping( vec3 color ) { vec3 c=AgXToneMapping(color); c=clamp(c,0.,1.); vec3 g=pow(c,vec3(1./2.2)); g=mix(g,g*g*(3.-2.*g),.42); float l=dot(g,vec3(.2126,.7152,.0722)); g=mix(vec3(l),g,1.10); g+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.; return pow(clamp(g,0.,1.),vec3(2.2)); }');
 T.Object3D.DEFAULT_UP.set(0, 0, 1); const S = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .12, 80000); cam.up.set(0, 0, 1);
 // 軽い画質では、大きい絵を半分の大きさのもの（data/…/s/。tools/web_small.py）に替えて読む
-if (quality === 'low') { const L = new Set(await fetch('./data/small.json').then(r => r.ok ? r.json() : []).catch(() => [])); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }
-const map = await loadMap(R, S, { quality, only: Q.get('only')?.split(','), onProgress: (a, n) => { $('#bar i').style.width = Math.min(100, a / Math.max(n, 1.05e7) * 100) + '%'; } });
+if (quality === 'low') { const get = n => fetch('./data/' + n).then(r => r.ok ? r.json() : []).catch(() => []), L = new Set(await get('small.json')), M = new Set(lite ? await get('tiny.json') : []); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return M.has(n) ? u.slice(0, -n.length) + 't/' + n : L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }
+const map = await loadMap(R, S, { quality, lite, only: Q.get('only')?.split(','), onProgress: (a, n) => { $('#bar i').style.width = Math.min(100, a / Math.max(n, 1.05e7) * 100) + '%'; } });
 window.map = map; window.S = S; window.cam = cam; window.R = R; window.T = T;
 // ?direct = 直接描く
 let post = null; if (!Q.has('direct')) try { const { Post } = await import('./fx/post.js'); post = window.post = new Post(R, { quality }); } catch (e) { console.info('現像の段を使わず、直接描く: ' + e.message); }
@@ -186,6 +192,7 @@ let ducks = null, duckT = 1.5; const duck = (dt, real) => { if (ducks) { ducks.s
 /*カモここまで*/
 // ── 1 コマ: 時間の速さ → 人とカメラ → 剛体・煙・草木 → 影の地図 → 描く
 const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
+$('#c').addEventListener('webglcontextlost', () => { if (quality === 'low' && !document.hidden) try { localStorage.sfcLite = Math.min(2, lite + 1) + ',' + Date.now(); } catch { } });
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
 const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 閃光の間は、目の慣れの計測を休む

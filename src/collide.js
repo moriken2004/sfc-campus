@@ -1,8 +1,11 @@
 // 当たり判定: 三角形を 2 m のます目に入れておき、縦長のカプセルを押し出す。段差は 0.45 m まで上れる
 import * as T from '../lib/three.module.min.js';
-const C = 2.0;
+const C = 2.0; export const SPARE = 220000;
 export class Collider {
-  constructor() { this.t = []; this.n = 0; this.parts = []; this.cy = []; this.src = []; }
+  constructor() { this.t = []; this.n = 0; this.F = new Float32Array(0); this.cy = []; this.src = []; }
+  // 三角形 n 枚ぶんの場所を先に取る。継ぎ足しながら作ると、電話では読み込みの山で記憶が足りなくなる
+  reserve(n) { if (n * 9 <= this.F.length) return; const F = new Float32Array(n * 9); F.set(this.F.subarray(0, this.n * 9)); this.F = F; }
+  room(k) { if ((this.n + k) * 9 > this.F.length) this.reserve(Math.ceil((this.n + k) * 1.1)); return this.F; }
   // 地図の外周（左回りの折れ線）。中から外へは出られない（人だけに効く。光線には当たらない）
   setBound(P) { this.bd = P.map((a, i) => { const b = P[(i + 1) % P.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0], a[1], (b[0] - a[0]) / l, (b[1] - a[1]) / l, l]; }); }
   inside(x, y) { let k = false; const B = this.bd; if (!B) return true; for (let i = 0, n = B.length; i < n; i++) { const a = B[i], b = B[(i + 1) % n]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) k = !k; } return k; }
@@ -16,23 +19,25 @@ export class Collider {
     for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; put(a, a[2] - dn, b, b[2] - dn, b, b[3] + up); put(a, a[2] - dn, b, b[3] + up, a, a[3] + up); }
     const L = P.map((_, i) => i), X = (a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[b][1] - P[a][1]) * (P[c][0] - P[a][0]); let g = 0;                             // 上の面は耳を切って三角形に分ける
     while (L.length > 2 && g++ < 4000) { let ok = false; for (let i = 0; i < L.length; i++) { const a = L[(i + L.length - 1) % L.length], b = L[i], c = L[(i + 1) % L.length]; if (X(a, b, c) <= 0 && L.length > 3) continue; if (L.some(q => q !== a && q !== b && q !== c && X(a, b, q) >= 0 && X(b, c, q) >= 0 && X(c, a, q) >= 0)) continue; put(P[a], P[a][3] + up, P[b], P[b][3] + up, P[c], P[c][3] + up); L.splice(i, 1); ok = true; break; } if (!ok) L.splice(0, 1); }
-    this.parts.push(F.slice(0, k)); this.n += k / 9;
+    this.room(k / 9).set(F.subarray(0, k), this.n * 9); this.n += k / 9;
   }
   // src: { o: 描いている Mesh, k: 並べた物の番号 }。三角形の番号から、描いている形の三角形をたどれるようにする
   add(geo, M, tag, src) {
     this.src.push({ n0: this.n, n: geo.index.count / 3, tag, ...src });
-    const p = geo.attributes.position, ix = geo.index.array, e = M.elements, V = new Float32Array(p.count * 3), a = p.array, st = p.itemSize, of = 0; for (let i = 0; i < p.count; i++) { const x = a[i * st + of], y = a[i * st + of + 1], z = a[i * st + of + 2]; V[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; V[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; V[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } const F = new Float32Array(ix.length * 3); for (let i = 0; i < ix.length; i++) { const k = ix[i] * 3; F[i * 3] = V[k]; F[i * 3 + 1] = V[k + 1]; F[i * 3 + 2] = V[k + 2]; } this.parts.push(F); this.n += ix.length / 3;
+    const p = geo.attributes.position, ix = geo.index.array, e = M.elements, V = this.V?.length >= p.count * 3 ? this.V : (this.V = new Float32Array(Math.max(p.count * 3, 200000))), a = p.array, st = p.itemSize, of = 0; for (let i = 0; i < p.count; i++) { const x = a[i * st + of], y = a[i * st + of + 1], z = a[i * st + of + 2]; V[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; V[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; V[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; } const F = this.room(ix.length / 3); for (let i = 0, o = this.n * 9; i < ix.length; i++, o += 3) { const k = ix[i] * 3; F[o] = V[k]; F[o + 1] = V[k + 1]; F[o + 2] = V[k + 2]; } this.n += ix.length / 3;
   }
   build() {
-    const X = this.n + 220000; this.n1 = this.n; const F = new Float32Array(X * 9); let k = 0; for (const p of this.parts) { F.set(p, k); k += p.length; } this.parts = null; this.F = F; const cells = new Map(); this.N = new Float32Array(X * 3); this.dead = new Map(); this.own = []; this.cells = cells;      // うしろの空きは、壊した跡の形と、落ちたがれきを足すため
-    for (let i = 0; i < this.n; i++) this.file(i);
+    this.reserve(this.n + SPARE); const X = this.F.length / 9; this.n1 = this.n; const cells = new Map(); this.N = new Float32Array(X * 3); this.dead = new Map(); this.own = []; this.cells = cells;      // うしろの空きは、壊した跡の形と、落ちたがれきを足すため
+    // ます目の中身は 1 本の列に詰める（ますごとに配列を持つと、伸ばすたびに捨てる分が山になる）。足すときだけ、そのますを配列に戻す
+    let P = new Uint32Array(this.n * 4), m = 0; const id = new Map(), cn = []; this.V = null; for (let i = 0; i < this.n; i++) this.file(i, q => { let j = id.get(q); if (j === undefined) { id.set(q, j = cn.length); cn.push(0); } cn[j]++; if (m + 2 > P.length) { const O = P; P = new Uint32Array(Math.ceil(m * 1.25)); P.set(O); } P[m++] = j; P[m++] = i; });
+    const A = new Uint32Array(m / 2), at = new Uint32Array(cn.length); for (let j = 1; j < cn.length; j++) at[j] = at[j - 1] + cn[j - 1]; for (const [q, j] of id) cells.set(q, A.subarray(at[j], at[j] + cn[j])); for (let k = 0; k < m; k += 2) A[at[P[k]]++] = P[k + 1]; P = null;
     this.mark = new Uint32Array(X); this.tick = 0;
     const Y = this.Y = new Float32Array(this.cy), cc = this.cc = new Map(); this.cy = null; for (let i = 0; i < Y.length; i += 5) { const r = Y[i + 4]; for (let a = Math.floor((Y[i] - r) / C); a <= Math.floor((Y[i] + r) / C); a++) for (let b = Math.floor((Y[i + 1] - r) / C); b <= Math.floor((Y[i + 1] + r) / C); b++) { const q = (a + 4096) * 8192 + b + 4096; let L = cc.get(q); if (!L) cc.set(q, L = []); L.push(i); } }
   }
   // 三角形 i の向きを出し、ます目に入れる
-  file(i) {
+  file(i, to) {
       const F = this.F, cells = this.cells, o = i * 9, x0 = Math.min(F[o], F[o + 3], F[o + 6]), x1 = Math.max(F[o], F[o + 3], F[o + 6]), y0 = Math.min(F[o + 1], F[o + 4], F[o + 7]), y1 = Math.max(F[o + 1], F[o + 4], F[o + 7]); const ux = F[o + 3] - F[o], uy = F[o + 4] - F[o + 1], uz = F[o + 5] - F[o + 2], vx = F[o + 6] - F[o], vy = F[o + 7] - F[o + 1], vz = F[o + 8] - F[o + 2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; this.N[i * 3] = nx / l; this.N[i * 3 + 1] = ny / l; this.N[i * 3 + 2] = nz / l;
-      const a0 = Math.floor(x0 / C), a1 = Math.floor(x1 / C), b0 = Math.floor(y0 / C), b1 = Math.floor(y1 / C), big = (a1 - a0) * (b1 - b0) > 60; for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { if ((a1 > a0 && b1 > b0) && !this.hit2(o, a * C, b * C, (a + 1) * C, (b + 1) * C)) continue; const q = (a + 4096) * 8192 + b + 4096; let L = cells.get(q); if (!L) cells.set(q, L = []); L.push(i); }
+      const a0 = Math.floor(x0 / C), a1 = Math.floor(x1 / C), b0 = Math.floor(y0 / C), b1 = Math.floor(y1 / C), big = (a1 - a0) * (b1 - b0) > 60; for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { if ((a1 > a0 && b1 > b0) && !this.hit2(o, a * C, b * C, (a + 1) * C, (b + 1) * C)) continue; const q = (a + 4096) * 8192 + b + 4096; if (to) { to(q); continue; } let L = cells.get(q); if (!L) cells.set(q, L = []); else if (!Array.isArray(L)) cells.set(q, L = Array.from(L)); L.push(i); }
   }
   // ── 壊す演出のための出し入れ
   // 三角形 i の元: { o: Mesh, k: 並べた物の番号, t: その形の中の三角形の番号, tag }。壊した跡に足した形では null
