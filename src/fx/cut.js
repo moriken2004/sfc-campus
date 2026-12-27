@@ -138,8 +138,12 @@ export class Cut {
   }
 
   // ── 絵と当たり判定への出し入れ
-  put(F, info) { const h = this.map.col.patch(F); if (!h) return null; const k = { a: h[0], b: h[1], h, ...info }, B = this.blk; let i = B.length; while (i && B[i - 1].a > k.a) i--; B.splice(i, 0, k); return k; }
-  pull(k) { if (!k) return; const C = this.map.col, j = this.blk.indexOf(k); for (let i = k.a; i < k.b; i++) C.revive(i); C.unpatch(k.h); if (j >= 0) this.blk.splice(j, 1); }
+  put(F, info) { const C = this.map.col, must = !info.piece; let h = C.patch(F, must);
+    if (!h && must) { // 地面・床・壁が入らないと、そこから落ちてしまう。消えた形の場所を返し、それでも足りなければ、古い塊から当たり判定を外す（絵は残る）
+      for (const k of [...this.blk]) { let d = true; for (let i = k.a; i < k.b && d; i++) d = C.F[i * 9] > 9e6; if (d) this.pull(k); } h = C.patch(F, true);
+      for (const k of h ? [] : this.blk.filter(k => k.piece)) { k.piece.blk = null; this.pull(k); if (h = C.patch(F, true)) break; } }
+    if (!h) return null; const k = { a: h[0], b: h[1], h, ...info }, B = this.blk; let i = B.length; while (i && B[i - 1].a > k.a) i--; B.splice(i, 0, k); return k; }
+  pull(k) { if (!k || k.off) return; k.off = true; const C = this.map.col, j = this.blk.indexOf(k); for (let i = k.a; i < k.b; i++) C.revive(i); C.unpatch(k.h); if (j >= 0) this.blk.splice(j, 1); }
   // もとの三角形を消す（番号の並びは、初めて変える前に写しを取っておく）
   hide(o, t) { const x = o.geometry.index, a = x.array; if (!this.idx.has(o)) this.idx.set(o, a.slice()); a[t * 3 + 1] = a[t * 3 + 2] = a[t * 3]; x.needsUpdate = true; }
   // 当たり判定の番号の三角形を、絵からも当たり判定からも消す（breach の glass をそのまま渡せる）
@@ -178,14 +182,14 @@ export class Cut {
   }
   gather({ c, n = [0, 0, 1], r = 2, depth = 1.2, size = 0, seed = 1, only = null }) {      // only(面の持ち主) = その面だけを割る
     const t0 = now(), C = this.map.col; this.hot = (this.hot || 0) + 1; c = V3(c); n = V3(n); size ||= Math.max(.15, Math.min(.75, r * .16));
-      const gs = n[2] > .6 && this.base(c[0], c[1], c[2] + .4, 1.6)?.s, dig = !!gs && (gs.tag === 'fx_crater' || /^site_/.test(gs.tag));
+      let gs = n[2] > .6 && this.base(c[0], c[1], c[2] + .4, 1.6)?.s; if (!gs && n[2] > .6) { const f = this.base(c[0], c[1], c[2] + .4, 6), h = f && this.g0?.get(Math.round(c[0]) * 8192 + Math.round(c[1])); if (f?.s?.tag === 'fx_crater' && c[2] < (h ?? 1e9) + 1.5) gs = f.s; } const dig = !!gs && (gs.tag === 'fx_crater' || /^site_/.test(gs.tag));
     const Rg = r * (dig ? 1.55 : 1.3) + size * 1.8, box = [c[0] - Rg, c[1] - Rg, c[2] - Rg, c[0] + Rg, c[1] + Rg, c[2] + Rg], g = this.grab(box, only),
       out = { pieces: [], edge: [], cracks: [], glass: g.glass, furn: g.furn.map(s => this.furn(s)), heaved: [], area: 0, ms: 0 };
     for (const p of g.loose) if (Math.hypot(...V3(p.at || p.c).map((v, k) => v - c[k])) < r + p.r) { this.lift(p); out.pieces.push(p);
-      } const j = this.pack(g.L), t1 = now(), f = Math.abs(n[2]) < .6 && this.base(c[0] + n[0] * .7, c[1] + n[1] * .7, c[2] + .5, r + 6), bowl = dig && this.bowl(c, r, Math.min(depth, r * .6), seed, Rg / r);
-    Object.assign(j, { box, c, nrm: n, r, depth, size, seed, Rg: Rg * 1.02, mode: 'breach', zg: f ? f.z + .06 : -1e9, heave: dig, check: this.check, hl: this.glow(c, n) }); return { j, L: g.L, out, box, bowl, c, r, t0, t1 }; }
-  finish({ j, L, out, box, bowl, c, r, t0, t1 }, R) {
-    const t2 = now(); this.apply(j, R, L, out); if (bowl) bowl(); if (R.taken ||= R.near && taken(R.near)) this.strip(box, R.taken);
+      } const j = this.pack(g.L), t1 = now(), f = Math.abs(n[2]) < .6 && this.base(c[0] + n[0] * .7, c[1] + n[1] * .7, c[2] + .5, r + 6), seal = this.seal(c, Rg + 1.2), bowl = dig && this.bowl(c, r, Math.min(depth, r * .6), seed, Rg / r);
+    Object.assign(j, { box, c, nrm: n, r, depth, size, seed, Rg: Rg * 1.02, mode: 'breach', zg: f ? f.z + .06 : -1e9, heave: dig, check: this.check, hl: this.glow(c, n) }); return { j, L: g.L, out, box, bowl, c, r, t0, t1, seal }; }
+  finish({ j, L, out, box, bowl, c, r, t0, t1, seal }, R) {
+    const t2 = now(); this.apply(j, R, L, out); if (bowl) bowl(); if (R.taken ||= R.near && taken(R.near)) this.strip(box, R.taken); const ts = now(); seal(); this.sealMs = now() - ts;
     for (const k of this.bars) k.n = 0; this.changed([box[0], box[1], box[3], box[4], box[2], box[5]]); out.ms = now() - t0; out.tm = ['集める ' + (t1 - t0).toFixed(1), ...R.tm, '入れる ' + (now() - t2).toFixed(1)];
       out.R = { was: R.was, rest: R.rest, gone: R.gone, out: R.out }; this.last = { c, r: r * 1.2, cracks: out.cracks, t: 0 }; return out;
   }
@@ -205,23 +209,43 @@ export class Cut {
       if (t === 'fx_crater') { G.push(0); return f.z; } if (!s?.piece && /^site_/.test(t)) { const v = this.view(s); G.push(this.kind(v.M[v.I[s.t * 3] * 2], this.gr)[0] === 6 ? 0 : 1); return f.z; } z = f.z - .03;
       } G.push(0); return c[2]; };
     const put = (x, y, u) => { const g = h0(x, y), s = u < 1 ? Math.pow(1 - u * u, 1.25) : 0, e = Math.min(1, Math.max(0, 1.12 - u) * 3),
-      w = ((noise(x * 1.7, y * 1.7, 3) - .5) * .5 + (noise(x * 4.3, y * 4.3, 8) - .5) * .3) * Math.min(.5, .1 + dep * .22) * e; P.push(x, y, Math.min(g - .16, g - .17 - dep * s + w)); }; put(c[0], c[1], 0);
+      w = ((noise(x * 1.7, y * 1.7, 3) - .5) * .5 + (noise(x * 4.3, y * 4.3, 8) - .5) * .3) * Math.min(.5, .1 + dep * .22) * e; P.push(x, y, Math.max(Math.min(g - .16, g - .17 - dep * s + w), this.deep(x, y, g) - (seed % 7) * .02)); }; put(c[0], c[1], 0);
     for (let i = 1; i <= nr; i++) for (let a = 0; a < na; a++) { const u = Math.pow(i / nr, .9) * um, t = (a + (i & 1) * .5 + (q() - .5) * .5) / na * 6.2832, d = r * u * (1 + (q() - .5) * .07);
       put(c[0] + Math.cos(t) * d, c[1] + Math.sin(t) * d, u); }
     for (let a = 0; a < na; a++) I.push(0, 1 + a, 1 + (a + 1) % na); for (let i = 1; i < nr; i++) for (let a = 0; a < na; a++) { const b = (a + 1) % na, o = 1 + (i - 1) * na, p = o + na;
       if (i & 1) I.push(o + a, p + a, p + b, o + a, p + b, o + b); else I.push(o + a, p + a, o + b, p + a, p + b, o + b); }
     C.near(c[0] - r, c[1] - r, c[0] + r, c[1] + r, i => { if (i < C.n1 || C.F[i * 9] > 9e6) return; const s = this.src(i), F = C.F, o = i * 9;
       if (s?.tag === 'fx_crater' && Math.hypot((F[o] + F[o + 3] + F[o + 6]) / 3 - c[0], (F[o + 1] + F[o + 4] + F[o + 7]) / 3 - c[1]) < r * .97) old.push(i); });
-    return () => {
-      if (old.length) this.drop(old); let st = this.pit; if (!st) { st = this.pit = Object.assign(new Store(this.am ||= uber({ uv: new T.Vector3(0, 0, 1) }), 6000, 24000, { name: 'fx_crater' }), W0);
-        st.o.castShadow = false; this.map.root.add(st.o); this.st.set(st.o, st); } const n = P.length / 3, N = new Float32Array(n * 3), v0 = st.nv, i0 = st.ni, S = this.mat('fx_soil'), K = this.mat('fx_gravel');
+    return () => { if (old.length) this.drop(old); const S = this.mat('fx_soil'), K = this.mat('fx_gravel'); this.earth(P, I, (k, x, y) => G[k] && Math.hypot(x - c[0], y - c[1]) / r > .5 + noise(x * 1.3, y * 1.3, 5) * .6 ? K : S); };
+  }
+  // くぼみの深さの下限: 同じ所に何発落としても、もとの地面から 3.6 m より深くは掘らない（出られなくなり、下の面も突き抜ける）
+  deep(x, y, g) { const h = this.g0?.get(Math.round(x) * 8192 + Math.round(y)); return (h === undefined ? g : h) - 3.6 + (noise(x * .9, y * .9, 6) - .5) * .5; }
+  // 土の面を 1 枚、絵と当たり判定に足す。P = 点、I = 三角形、mt(番号, x, y) = 材質
+  earth(P, I, mt) {
+      let st = this.pit; if (!st) { st = this.pit = Object.assign(new Store(this.am ||= uber({ uv: new T.Vector3(0, 0, 1) }), 6000, 24000, { name: 'fx_crater' }), W0);
+        st.o.castShadow = false; this.map.root.add(st.o); this.st.set(st.o, st); } const n = P.length / 3, N = new Float32Array(n * 3), v0 = st.nv, i0 = st.ni;
       for (let k = 0; k < I.length; k += 3) { const [a, b, d] = [I[k] * 3, I[k + 1] * 3, I[k + 2] * 3], x1 = P[b] - P[a], y1 = P[b + 1] - P[a + 1], z1 = P[b + 2] - P[a + 2], x2 = P[d] - P[a],
         y2 = P[d + 1] - P[a + 1], z2 = P[d + 2] - P[a + 2], x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2; for (const e of [a, b, d]) { N[e] += x; N[e + 1] += y; N[e + 2] += z; } }
-      st.room(n, I.length); for (let k = 0; k < n; k++) { const v = v0 + k, x = P[k * 3], y = P[k * 3 + 1], l = Math.hypot(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]) || 1, u = Math.hypot(x - c[0], y - c[1]) / r;
+      st.room(n, I.length); for (let k = 0; k < n; k++) { const v = v0 + k, x = P[k * 3], y = P[k * 3 + 1], l = Math.hypot(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]) || 1;
         st.P.set([x, y, P[k * 3 + 2]], v * 3); for (let e = 0; e < 3; e++) st.N[v * 4 + e] = N[k * 3 + e] / l * 127; st.V[v * 2] = x; st.V[v * 2 + 1] = y;
-        st.M[v * 2] = G[k] && u > .5 + noise(x * 1.3, y * 1.3, 5) * .6 ? K : S; st.M[v * 2 + 1] = this.gr; }
+        st.M[v * 2] = mt(k, x, y); st.M[v * 2 + 1] = this.gr; }
       for (let k = 0; k < I.length; k++) st.I[i0 + k] = v0 + I[k]; st.nv += n; st.ni += I.length; st.flush(); this.solid(st, i0, I.length, 'fx_crater');
-    };
+  }
+  // 底の無い穴を残さない: 割る前の床の高さを格子で控えておき、割ったあとに下 12 m まで何も無くなった升目へ、土の面を張る。返す関数を、割ったあとに呼ぶ
+  // （地面も 1 階の床も厚みの無い面なので、抜けると下は何も無い。割れ方の計算がどう転んでも、ここで必ずふさぐ）
+  seal(c, R) {
+    const g = Math.max(.3, Math.min(.6, R / 14)), n = Math.ceil(R / g) + 2, w = 2 * n + 1, H = new Float32Array(w * w).fill(NaN), J = new Int32Array(w * w).fill(-1), O = [], Q = [], X = i => c[0] + (i - n) * g, Y = j => c[1] + (j - n) * g;
+    for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) { if (Math.hypot(i - n, j - n) * g > R + g * 1.5) continue; let f = this.base(X(i), Y(j), c[2] + 2.5, 14) || this.base(X(i), Y(j), c[2] + R + 2.5, R); for (let q = 0, e; f && q < 5 && (e = this.base(X(i), Y(j), f.z - .06, 12)); q++) f = e; /* いちばん下の床 */ if (f) { if (!/^(site_|fx_crater|chukou_out)/.test(f.s?.tag || '')) O.push(j * w + i); else if (i % 3 === 0 && j % 3 === 0) Q.push([i, j, f.z]); H[j * w + i] = f.z; J[j * w + i] = f.i; const k = Math.round(X(i)) * 8192 + Math.round(Y(j)); this.g0 ||= new Map(); if (!this.g0.has(k)) this.g0.set(k, f.z); } }
+    for (const k of O) { let d = 1e9, z = NaN; for (const q of Q) { const e = (q[0] - k % w) ** 2 + (q[1] - (k / w | 0)) ** 2; if (e < d) { d = e; z = q[2]; } } if (!(Math.abs(H[k] - z) < .9)) H[k] = NaN; }      // 建物の床は、まわりの地面とほぼ同じ高さのものだけ（屋根や上の階に土は張らない）
+    return () => {
+      const D = new Uint8Array(w * w), B = new Uint8Array(w * w), Z = new Float32Array(w * w); let m = 0; for (let k = 0; k < w * w; k++) if (H[k] === H[k]) { const f = this.base(X(k % w), Y(k / w | 0), H[k] + .3, 12.3); if (!f) { D[k] = 1; m++; } else { B[k] = f.s?.tag === 'fx_crater' ? 2 : 1; Z[k] = f.i === J[k] ? 0 : 1; } }
+      const gap = new Uint8Array(w * w); for (let j = 0; j + 1 < w; j++) for (let i = 0; i + 1 < w; i++) { const k = j * w + i; if (D[k] || D[k + 1] || D[k + w] || D[k + w + 1]) continue; if ((B[k] | B[k + 1] | B[k + w] | B[k + w + 1]) === 3) { gap[k] = 1; m++; continue; } /* くぼみのふちの境目 */ if (!(Z[k] | Z[k + 1] | Z[k + w] | Z[k + w + 1])) continue; let h = 1e9; for (const q of [k, k + 1, k + w, k + w + 1]) h = Math.min(h, H[q]); if (h === h && h < 1e8) for (const [a, b] of [[.5, .5], [.5, 0], [0, .5]]) if (!gap[k] && !this.base(X(i + a), Y(j + b), h + .4, 12.4)) { gap[k] = 1; m++; } }      // 格子点の間の細いすき間
+      if (!m) return 0;
+      const at = (i, j) => i < 0 || j < 0 || i >= w || j >= w ? 0 : D[j * w + i]; for (let q = 1; q < 7; q++) { const L = []; for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) if (at(i, j) === q && at(i - 1, j) >= q && at(i + 1, j) >= q && at(i, j - 1) >= q && at(i, j + 1) >= q) L.push(j * w + i); if (!L.length) break; for (const k of L) D[k] = q + 1; }      // ふちから離れるほど深く
+      const id = new Int32Array(w * w).fill(-1), P = [], I = [], v = (i, j) => { const k = j * w + i; if (id[k] >= 0) return id[k]; const x = X(i), y = Y(j); let z = H[k]; if (z !== z) { let s = 0, e = 0; for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) { const h = i + a < 0 || j + b < 0 || i + a >= w || j + b >= w ? NaN : H[(j + b) * w + i + a]; if (h === h) { s += h; e++; } } z = e ? s / e : c[2]; }
+        const f = D[k] ? null : this.base(x, y, z + .3, 12.3); if (f) z = Math.min(z, f.z); P.push(x, y, z - (D[k] ? .22 + Math.min(1.1, D[k] * g * .42) + (noise(x * 1.7, y * 1.7, 3) - .5) * .16 : .2)); return id[k] = P.length / 3 - 1; };
+      for (let j = 0; j + 1 < w; j++) for (let i = 0; i + 1 < w; i++) { let q = 0; for (let b = -1; b < 3; b++) for (let a = -1; a < 3; a++) q |= at(i + a, j + b) | (a < 2 && b < 2 && i + a >= 0 && j + b >= 0 ? gap[(j + b) * w + i + a] : 0); if (!q) continue; const A = v(i, j), B = v(i + 1, j), E = v(i + 1, j + 1), F = v(i, j + 1); I.push(A, B, E, A, E, F); }      // 升目の間のすき間も残らないように、1 升ひろげて張る
+      const S = this.mat('fx_soil'); this.earth(P, I, () => S); return m; };
   }
   // 当たり判定に入っていない物（壁の札の絵など）と、前に割ったときの鉄筋のうち、抜けた所にある分を消す。at(x, y, z) = 抜けた所か
   strip(b, at) {
@@ -359,7 +383,7 @@ export class Cut {
 
   // ── もとに戻す
   reset() {
-    this.gen++; this.bq = []; this.bw.clear(); this.up = []; this.ub = null; const C = this.map.col; for (const h of [...this.extra]) this.remove(h); for (const k of [...this.blk]) this.pull(k); for (const i of [...C.dead.keys()]) C.revive(i);
+    this.gen++; this.g0 = null; this.bq = []; this.bw.clear(); this.up = []; this.ub = null; const C = this.map.col; for (const h of [...this.extra]) this.remove(h); for (const k of [...this.blk]) this.pull(k); for (const i of [...C.dead.keys()]) C.revive(i);
       C.reset(); for (const [o, a] of this.idx) { o.geometry.index.array.set(a); o.geometry.index.needsUpdate = true; } this.idx.clear();
     for (const [o, h] of this.hid) { for (const [k, e] of h) o.setMatrixAt(k, e); o.instanceMatrix.needsUpdate = true; } this.hid.clear(); for (const s of this.st.values()) s.clear();
       for (const s of this.ps.values()) s.clear(); this.pieces = []; this.free = []; this.top = 0; this.bars = []; this.last = null; this.sun.needsUpdate = true; this.changed(null);

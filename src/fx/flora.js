@@ -153,7 +153,7 @@ export class Flora {
   hide(g, k) { const Z = new T.Matrix4().makeScale(0, 0, 0); for (const o of g.L) if (k < o.count) { this.keep(o); o.getMatrixAt(k, this.m1 ||= new T.Matrix4()); Z.elements[12] = this.m1.elements[12];
     Z.elements[13] = this.m1.elements[13]; Z.elements[14] = this.m1.elements[14]; o.setMatrixAt(k, Z); o.instanceMatrix.needsUpdate = true; } this.dead(g, k); }
   keep(o) { if (!this.B.has(o)) this.B.set(o, { a: o.instanceMatrix.array.slice(), f: o.frustumCulled }); o.frustumCulled = false; }
-  dead(g, k) { const col = this.map.col; let b = null; for (const s of this.src.get(g.name + '|' + k) || []) for (let i = s.n0; i < s.n0 + s.n; i++) { const F = col.F, o = i * 9;
+  dead(g, k) { this.lay(g, k); const col = this.map.col; let b = null; for (const s of this.src.get(g.name + '|' + k) || []) for (let i = s.n0; i < s.n0 + s.n; i++) { const F = col.F, o = i * 9;
     if (F[o] < 9e6) { b ||= [1e9, 1e9, -1e9, -1e9]; b[0] = Math.min(b[0], F[o]); b[1] = Math.min(b[1], F[o + 1]); b[2] = Math.max(b[2], F[o]); b[3] = Math.max(b[3], F[o + 1]); } col.kill(i); }
     if (b) this.phys?.stale?.([b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1]); }
   send(g, k, c, p, v, f) {
@@ -173,9 +173,15 @@ export class Flora {
   }
   // 止まった所で、当たり判定に戻す
   land(g, k, L, off, m) { const col = this.map.col, S = this.src.get(g.name + '|' + k) || [], M = new T.Matrix4(), v = new V3(); let n = 0; for (const s of S) n += s.n; if (!n || n > 9000) return;
-    const F = new Float32Array(n * 9); let w = 0; const b = [1e9, 1e9, -1e9, -1e9]; for (const s of S) { const j = L.indexOf(s.o); if (j < 0) continue; M.multiplyMatrices(m, off[j]);
+    const F = new Float32Array(n * 9); let w = 0; const b = [1e9, 1e9, -1e9, -1e9], box = n > 60, inv = m.clone().invert(), lo = new V3(1e9, 1e9, 1e9), hi = new V3(-1e9, -1e9, -1e9); for (const s of S) { const j = L.indexOf(s.o); if (j < 0) continue; M.multiplyMatrices(m, off[j]);
     const p = s.o.geometry.attributes.position, ix = s.o.geometry.index; for (let i = 0; i < s.n * 3; i++) { v.fromBufferAttribute(p, ix.getX(i)).applyMatrix4(M); F[w++] = v.x; F[w++] = v.y; F[w++] = v.z;
-    b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.max(b[2], v.x); b[3] = Math.max(b[3], v.y); } } col.patch(F.subarray(0, w)); this.phys?.stale?.(b); }
+    if (box) { v.applyMatrix4(inv); lo.min(v); hi.max(v); v.set(F[w - 3], F[w - 2], F[w - 1]); }
+    b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.max(b[2], v.x); b[3] = Math.max(b[3], v.y); } } this.lay(g, k); let G = F.subarray(0, w);
+    if (box && w) { // 自転車や車の細かい形のままだと、1 台 1,600 枚になる。箱の 12 枚で持つ
+      const c = [0, 1, 2, 3, 4, 5, 6, 7].map(i => v.set(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z).applyMatrix4(m).toArray()); G = new Float32Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5].flatMap(i => c[i])); }
+    (this.laid ||= new Map()).set(g.name + '|' + k, col.patch(G)); this.phys?.stale?.(b); }
+  // 前に着地した所の当たり判定を外す（また飛んだとき・着地し直すとき）
+  lay(g, k) { const q = g.name + '|' + k, h = this.laid?.get(q); if (h) this.map.col.unpatch(h); this.laid?.delete(q); }
   // 外灯が倒れたら、灯りのにじみも消す
   dim(c, half) { const a = this.map.glow?.o?.geometry.attributes.aP; if (!a) return; const A = a.array;
     for (let i = 0; i < A.length; i += 3) if (Math.hypot(A[i] - c[0], A[i + 1] - c[1]) < Math.max(half[0], half[1], .5) + 1.2 && Math.abs(A[i + 2] - c[2]) < half[2] + .6) {
@@ -229,7 +235,7 @@ export class Flora {
       this.far = true; } if (live && this.fr % 2 === 0) sh.needsUpdate = true; if (!live && this.far) { this.far = false; sh.needsUpdate = true; this.map.far(); }
   }
   // もとに戻す
-  reset() {
+  reset() { this.laid = null;
     this.q.length = 0; this.sh = null; this.lit = 0; const I = this.v.I, n = this.M.size; for (const t of this.M.values()) { const o = t.i * 8; I[o + 4] = t.sx; I[o + 5] = t.sz; this.map.col.cut(t.i, false); }
       this.M.clear(); for (const e of this.S) if (e) for (const q of [e.w, e.c0, e.c1]) { q.o.count = 0; q.o.visible = false; } for (const [o, b] of this.B) { o.instanceMatrix.array.set(b.a);
       o.instanceMatrix.needsUpdate = true; o.frustumCulled = b.f; } this.B.clear(); for (const g of this.G.values()) { g.moved.clear(); g.win && g.win.clear(); }

@@ -40,11 +40,11 @@ export class Collider {
   // 三角形を無いものにする（reset か revive で戻る）
   kill(i) { if (this.dead.has(i)) return; const o = i * 9; this.dead.set(i, this.F.slice(o, o + 9)); this.F.fill(1e7, o, o + 9); }
   revive(i) { const v = this.dead.get(i); if (v) { this.F.set(v, i * 9); this.dead.delete(i); } }
-  // 三角形を足す（9 数で 1 枚）。返す値を unpatch に渡すと外せる。空きが無ければ null
-  patch(F) {
-    const n = F.length / 9; let a = this.own.length ? this.own[this.own.length - 1][1] : this.n1; if ((a + n) * 9 > this.F.length) { const g = this.gap(n); if (g < 0) return null; a = g; } const h = [a, a + n]; this.F.set(F, a * 9); for (let i = a; i < a + n; i++) this.file(i); this.own.push(h); this.own.sort((p, q) => p[0] - q[0]); this.n = Math.max(this.n, a + n); return h;
+  // 三角形を足す（9 数で 1 枚）。返す値を unpatch に渡すと外せる。空きが無ければ null。うしろの 6 万枚は、must（地面・床・壁）だけが使える
+  patch(F, must = false) {
+    const n = F.length / 9, top = this.F.length / 9 - (must ? 0 : 60000); let a = this.own.length ? this.own[this.own.length - 1][1] : this.n1; if (a + n > top) { const g = this.gap(n, top); if (g < 0) return null; a = g; } const h = [a, a + n]; this.F.set(F, a * 9); for (let i = a; i < a + n; i++) this.file(i); this.own.push(h); this.own.sort((p, q) => p[0] - q[0]); this.n = Math.max(this.n, a + n); return h;
   }
-  gap(n) { let e = this.n1; for (const [a, b] of this.own) { if (a - e >= n) return e; e = b; } return (e + n) * 9 <= this.F.length ? e : -1; }
+  gap(n, top) { let e = this.n1; for (const [a, b] of this.own) { if (a - e >= n) return e; e = b; if (e + n > top) return -1; } return e + n <= top ? e : -1; }
   unpatch(h) {
     const k = this.own.indexOf(h); if (k < 0) return; this.own.splice(k, 1); const F = this.F, q = new Set(); for (let i = h[0]; i < h[1]; i++) { const o = i * 9; for (let a = Math.floor(Math.min(F[o], F[o + 3], F[o + 6]) / C); a <= Math.floor(Math.max(F[o], F[o + 3], F[o + 6]) / C); a++) for (let b = Math.floor(Math.min(F[o + 1], F[o + 4], F[o + 7]) / C); b <= Math.floor(Math.max(F[o + 1], F[o + 4], F[o + 7]) / C); b++) q.add((a + 4096) * 8192 + b + 4096); }
     for (const c of q) { const L = this.cells.get(c); if (L) this.cells.set(c, L.filter(i => i < h[0] || i >= h[1])); }
