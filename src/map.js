@@ -9,6 +9,7 @@ import { Veg } from './veg.js';
 import { Green } from './green.js';
 import { Fall } from './fall.js';
 import { Glow } from './glow.js';
+import { Crowd } from './crowd.js';
 
 // 読み込みに失敗したら 3 回までやり直す
 export const again = async (f, n = 3) => { for (let i = 1; ; i++) try { return await f(); } catch (e) { if (i >= n) throw e; await new Promise(r => setTimeout(r, 250 * i)); } };
@@ -50,8 +51,9 @@ export async function loadMap(renderer, scene, { base = './data/', onProgress, q
   const wm = J.chunks.find(c => c.n === 'site_water') || J.chunks.find(c => c.how === 'water'), pool = quality !== 'low' ? mirror(renderer, scene, wm && root.children.find(o => o.name === wm.n), green) : null, sz = new T.Vector2();
   // ぬれた地面で折り返す高さ: 足元と、視線の先の床のうち、いちばん多い高さ
   let zw = null, tz = 0; const e0 = new T.Vector3(1e6, 0, 0), wetZ = cam => { const e = cam.position, d = new T.Vector3(0, 0, -1).transformDirection(cam.matrixWorld), l = Math.hypot(d.x, d.y) || 1, z = []; for (const k of [0, 5, 10, 18, 30]) { const q = col.floor(e.x + d.x / l * k, e.y + d.y / l * k, e.z, 30); if (q) z.push(q.z); } if (!z.length) return null; const n = z.map(a => z.filter(b => Math.abs(a - b) < .3).length); return z[n.indexOf(Math.max(...n))]; };
-  const up0 = map.update; map.update = (dt, cam, at) => {
-    up0(dt, cam, at); map.fall.update(cam, renderer.getDrawingBufferSize(sz).y); if (!pool) return; const wet = map.state.weather === 'rain'; if (wet && ((tz -= dt) <= 0 || e0.distanceTo(cam.position) > 3)) { tz = .12; e0.copy(cam.position); const z = wetZ(cam); zw = z === null || zw === null || Math.abs(z - zw) > .5 ? z : zw + (z - zw) * .5; }
+  scene.traverse(o => { if (o.isMesh && o.material?.transparent !== true) { if (/^site_/.test(o.name)) o.renderOrder = 2; else if (o.parent?.name === 'far' || /^far/.test(o.name)) o.renderOrder = 3; } });      // 地面と遠景は、建物・木・物のあとに描く。隠れる所の重い計算を省ける（鴨池で 39 → 30 ms、絵は同じ）
+  map.crowd = new Crowd(root, quality === 'low'); const up0 = map.update; map.update = (dt, cam, at) => {
+    up0(dt, cam, at); map.crowd.update(cam); map.fall.update(cam, renderer.getDrawingBufferSize(sz).y); if (!pool) return; const wet = map.state.weather === 'rain'; if (wet && ((tz -= dt) <= 0 || e0.distanceTo(cam.position) > 3)) { tz = .12; e0.copy(cam.position); const z = wetZ(cam); zw = z === null || zw === null || Math.abs(z - zw) > .5 ? z : zw + (z - zw) * .5; }
     U.uReflOn.value = pool(cam, wet ? zw : null); U.uReflZ.value = zw ?? -99;
   };
   return map;
