@@ -22,7 +22,9 @@ T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragmen
 T.Object3D.DEFAULT_UP.set(0, 0, 1); const S = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .12, 80000); cam.up.set(0, 0, 1);
 // 軽い画質では、大きい絵を半分の大きさのもの（data/…/s/。tools/web_small.py）に替えて読む
 if (quality === 'low') { const get = n => fetch('./data/' + n).then(r => r.ok ? r.json() : []).catch(() => []), L = new Set(await get('small.json')), M = new Set(lite ? await get('tiny.json') : []); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return M.has(n) ? u.slice(0, -n.length) + 't/' + n : L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }
-const map = await loadMap(R, S, { quality, lite, only: Q.get('only')?.split(','), onProgress: (a, n) => { $('#bar i').style.width = Math.min(100, a / Math.max(n, 1.05e7) * 100) + '%'; } });
+// 鴨が歩くバー: 受信で 7 割まで。残りの組み立ては長く止まるので、止まっていても動く CSS の動きに任せて、ゆっくり端の手前まで歩かせる
+const walk = k => { const s = $('#bar')?.style; if (!s) return; if (k >= 1 && !walk.end) { walk.end = 1; s.setProperty('--t', '9s cubic-bezier(.12,.6,.4,1)'); s.setProperty('--p', '97%'); } else if (!walk.end) s.setProperty('--p', (k * 70).toFixed(1) + '%'); };
+const map = await loadMap(R, S, { quality, lite, only: Q.get('only')?.split(','), onProgress: (a, n) => walk(a / Math.max(n, 1.05e7)) });
 window.map = map; window.S = S; window.cam = cam; window.R = R; window.T = T;
 // ?direct = 直接描く
 let post = null; if (!Q.has('direct')) try { const { Post } = await import('./fx/post.js'); post = window.post = new Post(R, { quality }); } catch (e) { console.info('現像の段を使わず、直接描く: ' + e.message); }
