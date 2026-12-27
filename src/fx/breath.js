@@ -75,12 +75,12 @@ export class Breath {
     const d = this.from(p, n, e, r), M = mad(p, d, 170), wall = Math.abs(n[2]) < .6, ax = wall ? unit([-n[1], n[0], 0]) : unit([d[0], d[1], 0]), sw = (r() < .5 ? -1 : 1) * (wall ? 7 : 15), roof = !h.tree && !h.sky && S.tagOf(h.i), t0 = 1.5, t1 = t0 + 1.55, t2 = t1 + 1.75;
     S.job(() => { if (roof) { S.do('rooms', 'building', roof); if (wall || S.rooms?.realAt?.(p, n)) S.do('rooms', 'ensure', { p, n, r: 5 }); } });      // 重い用意は、光がたまる間に済ませる
     const F = this.targets(p, h, n, e, X);
-    const near = mad(e, d, 9); S.sound.whoosh({ p: near, kind: 'charge', power: 1 }); S.at(.55, () => S.sound.whoosh({ p: near, kind: 'charge', power: 1.3 })); S.at(1.05, () => S.sound.whoosh({ p: near, kind: 'charge', power: 1.6 }));
+    const near = mad(e, d, 9); S.sound.charge({ p: near });
     const Lm = S.light({ p: mad(p, d, 34), c: [.28, .62, 1], i: 0, r: 150, b: 7, t: 1e6, fade: 0 }); S.jolt(null, .10, 2.4); this.G = { K: PRE, a: 0, p };
     let ry, nd, ml, js = [], L, prev = null, det = false, cut = false, up = 0; const stop = () => { if (cut) return; cut = true; for (const j of js) j?.stop?.(); nd?.stop?.(.05); if (Lm) Lm.t = 0; };
     S.each((dt, a) => {
       if (G !== S.gen) { ry?.stop(); return true; } if (a < t0) { if (Lm) Lm.i = 1.5 * (a / t0) ** 3; return false; }
-      if (!ry) { ry = S.streak?.ray({ a: M, b: M, r: 1, kind: 'breath', k: 0, seed: X.seed }); nd = S.sound.beam({ p: near }); nd?.power?.(1.6); ml = S.streak?.melt({ w: 1.7 }); S.jolt(null, .5, 1.8); S.sound.boom({ p: mad(e, d, 60), power: .5, seed: X.seed + 3 }); }
+      if (!ry) { ry = S.streak?.ray({ a: M, b: M, r: 1, kind: 'breath', k: 0, seed: X.seed }); nd = S.sound.blaze({ p: near }); ml = S.streak?.melt({ w: 1.7 }); S.jolt(null, .5, 1.8); }
       const b = a - t0, end = a - t1 - .30, k = Math.min(1, b / .11), aim = mad(p, ax, sw * (1 - sm(.12, 1.25, b))), v = unit(sub(mad(aim, n, -.4), M)); let c = S.hits(M, v, 260), H = c && { p: mad(M, v, c.t), n: dot(c.n, v) > 0 ? mul(c.n, -1) : c.n, i: c.i };
       if (H && len(sub(H.p, p)) > 26) H = { p: mad(p, ax, 0), n, i: h.i }; const B = H ? H.p : aim, fl = 1 + .07 * Math.sin(a * 71) + .05 * Math.sin(a * 43); ry?.set(M, mad(M, sub(B, M), k));
       if (ry) { ry.r = 1.55 * z * fl * (1 + .55 * sm(1, 1.55, b)) * (1 + .9 * Math.exp(-b / .07)) * (end > 0 ? Math.max(.02, 1 - end / .22) : 1); ry.k = 1.15 * k * (end > 0 ? Math.max(0, 1 - end / .22) : 1); } if (end > .22) { ry?.stop(); stop(); return true; }
@@ -90,7 +90,7 @@ export class Breath {
         const q = mad(B, n, .25); for (const j of js) j?.move?.(q, n); if (L) L.i = 3 * fl; if (H) { if (prev) { const l = len(sub(H.p, prev.p)); if (l < 9 && dot(prev.n, H.n) > .8) for (let i = 1, N = Math.ceil(l / 1.4); i < N; i++) { const o = mad(mad(prev.p, sub(H.p, prev.p), i / N), H.n, 1), y = S.hits(o, mul(H.n, -1), 2.4); if (y && !y.tree) ml?.to(mad(o, H.n, -y.t), y.n, 1.5 + r() * .5, 0); } }
           ml?.to(H.p, H.n, 1.5 + r() * .5, 0); prev = H; } if ((up += dt) > .16) { up = 0; S.do('flora', 'burn', { p: B, r: 5, power: 1, soft: true }); S.jolt(B, .5, .3); }
       }
-      if (a >= t1 && !det) { det = true; stop(); this.burst(p, n, d, X, { wall, roof, r, w, z, G, F, wait: t2 - t1 }); }
+      nd?.power?.(.72 + .55 * sm(0, 1.5, b)); if (a >= t1 && !det) { det = true; stop(); S.sound.hush({ p: near, t: t2 - t1 + .1 }); this.burst(p, n, d, X, { wall, roof, r, w, z, G, F, wait: t2 - t1 }); }
     });
   }
   // 爆風でなぎ倒す棟。近い順に選び、切り分ける計算を、熱線が届くまでの間に裏で進めておく
@@ -111,11 +111,11 @@ export class Breath {
     S.at(.05, () => S.do('sparks', 'burst', { p: c, r: R * .5, n: low ? 300 : 900, kind: 'ember', v: [6, 30], spread: 2, dir: UP, life: [2, 6], seed: X.seed + 5 }));
     for (const [t, k] of [[.02, 1], [.35, .7], [wait, 1]]) S.at(t, () => S.do('sparks', 'burst', { p: mad(c, UP, 3), r: R * .35, n: (low ? 350 : 1500) * k, kind: 'spark', v: [18, 88], spread: 1.7, dir: mad(n, UP, .6), life: [.7, 2.8], heat: 1.6, seed: X.seed + 90 + t * 100 }));
     S.at(wait, () => { if (G !== S.gen) return;
-      const fell = F.has?.(roof), go = o => S.at(.15 + o.d / 90, () => { if (G !== S.gen) return; const m = o.d < 26 * z ? 'topple' : 'quake', X2 = { ...X, mode: m, seed: X.seed + o.q.k.length }; (S.cw ||= new Map()).set(o.q.k, { X: X2, q: o.q, I: o.I, dir: o.f, r: X.k(19), G }); S.do('collapse', 'start', { name: o.q.k, mode: m, dir: o.f, seed: X2.seed }); });
+      S.sound.nuke({ p, power: 5 * w }); const fell = F.has?.(roof), go = o => S.at(.15 + o.d / 90, () => { if (G !== S.gen) return; const m = o.d < 26 * z ? 'topple' : 'quake', X2 = { ...X, mode: m, seed: X.seed + o.q.k.length }; (S.cw ||= new Map()).set(o.q.k, { X: X2, q: o.q, I: o.I, dir: o.f, r: X.k(19), G }); S.do('collapse', 'start', { name: o.q.k, mode: m, dir: o.f, seed: X2.seed }); });
       if (S.phys?.deb) S.phys.deb.cap = low ? 700 : 1500; F.forEach(go); F.go = go; S.do('flora', 'blast', { p, r: 130 * z, power: 60 }); S.do('phys', 'blast', { p, r: 62 * z, J: 42000 * w }); this.blow(p, z, G); S.at(1.2, () => { if (G === S.gen) S.light({ p: mad(c, UP, 3), c: [1, .34, .08], i: 1.5, r: 90, b: 12, t: 26 }); });
       if (fell) { S.burst(mad(p, n, .3), wall ? n : UP, 3.4 * w, X, { wall, breach: false, fires: 7, trails: 14, glass: 0, person: 2 }); S.do('glass', 'blast', { p, r: 230, power: 4, seed: X.seed }); S.jolt(p, 3, 3); }
       else if (wall) { S.burst(p, n, 3 * w, X, { wall: true, fires: 6, trails: 10, glass: 0, person: 2 }); S.crack(p, n, 5 * z, { depth: 1.6, size: .5, seed: X.seed + 61, v: 17, up: 4, from: mad(p, n, 2), jet: .6 }); S.do('glass', 'blast', { p, r: 170, power: 3, seed: X.seed }); S.jolt(p, 3, 3); } else S.impact(p, n, mul(d, -1), X, roof);
-      S.do('shock', 'wave', { p: c, v: 250, r: 320, power: 5, humid: .9, dust }); S.sound.boom({ p, power: 5, seed: X.seed + 9 }); S.jolt(p, 3.4, 4, true); const rb = S.sound.rumble?.({ p, power: 1.6 }); S.at(9, () => rb?.stop?.(4));
+      S.do('shock', 'wave', { p: c, v: 250, r: 320, power: 5, humid: .9, dust });  S.jolt(p, 3.4, 4, true); const rb = S.sound.rumble?.({ p, power: .8 }); S.at(9, () => rb?.stop?.(4)); S.at(3, () => { if (G !== S.gen) return; const st = S.sound.storm({ p: mad(p, UP, 12) }); S.each((dt, a) => { if (G !== S.gen || a > 112) { st.stop(3); return true; } st.power(1 - .9 * sm(45, 110, a)); }); });
       // 土けむりの壁が、地面を走って広がる
       for (let k = 0; k < (low ? 1 : 2); k++) for (let i = 0, N = low ? 14 : 22; i < N; i++) { const a = (i + k * .5) / N * 6.283 + r() * .15, s = [Math.cos(a), Math.sin(a), 0], q = mad(p, s, R * .5), g = S.floor([q[0], q[1], p[2] + 3], 30); S.puff({ kind: 'crawl', p: g ? [q[0], q[1], g.z] : q, r: 9 + r() * 6, t: 10 + r() * 5, v: mul(s, 36 + k * 20 + r() * 12), drag: .36, delay: r() * .12, col: mul(dust, .85 + r() * .4), dens: .92, grow: 1.1 }); }
       // 波が届いた順に、まわりの建物の壁が破れる
@@ -124,7 +124,7 @@ export class Breath {
       // 中心へ吸い込む風
       S.at(2.5, () => { if (G !== S.gen) return; S.do('flora', 'pull', { p, r: 95 * z, f: 5 }); let k = 0, n_ = 0; S.each((dt, a) => { if (G !== S.gen || a > 2.4) return true; k += dt; if (k > .1) { const f = Math.sin(Math.PI * Math.min(1, a / 2.4)); S.do('phys', 'pull', { p: mad(p, UP, 2), r: 100 * z, dv: 34 * f * k, wake: n_++ % 6 === 2 }); k = 0; } });
         const P = S.P, x = P.p.x - p[0], y = P.p.y - p[1], d = Math.hypot(x, y); if (!P.fly && d > 6 && d < 80 * z) S.at(.5, () => { const q = 1 - d / (80 * z), v = 2.2 + 6 * q; P.v.set(-x / d * v, -y / d * v, 1.6 + 2.2 * q); P.on = false; P.p.z += .05; if (P.down > .4) return; const t = S.knock?.([-x / d, -y / d, .3], q * .6); P.down = Math.max(P.down || 0, t > 0 ? t : 1.6); }); });
-      S.at(2.5, () => { if (G !== S.gen) return; S.sound.whoosh({ p: mad(p, UP, 3), kind: 'charge', power: 1.4 }); S.jolt(p, 1.4, 2.2);
+      S.at(2.5, () => { if (G !== S.gen) return; S.sound.suck({ p: mad(p, UP, 3) }); S.jolt(p, 1.4, 2.2);
         for (let i = 0, N = low ? 16 : 40; i < N; i++) { const a = i / N * 6.283 + r() * .3, s = [Math.cos(a), Math.sin(a), 0], q = mad(p, s, 40 + r() * 40), g = S.floor([q[0], q[1], p[2] + 4], 30); S.puff({ kind: i % 3 ? 'crawl' : 'puff', p: g ? [q[0], q[1], g.z + (i % 3 ? 0 : 3)] : q, r: 3.5 + r() * 3.5, t: 2.6 + r(), v: mul(s, -(24 + r() * 14)), drag: .12, delay: r() * .7, col: dust, dens: .7, grow: .3 }); }
         S.do('sparks', 'burst', { p: mad(p, UP, 5), r: 26, n: low ? 160 : 420, kind: 'ember', v: [1, 6], spread: 1, dir: UP, life: [2, 5], delay: [0, 1.2], seed: X.seed + 77 }); });
       // 長く燃え続ける火災と、上り続ける煙
@@ -141,8 +141,8 @@ export class Breath {
   // 黒い雨: きのこ雲が広がったあと、爆心のまわりへ降る。すすを含んだ粒で、地面と壁に黒い跡が残る
   rain(p, G) {
     const S = this.s, M = S.map, w0 = U.uWet.value, r0 = U.uRain.value; this.Rn?.(); this.Rn = () => { M.fall?.black(0); U.uWet.value = w0; U.uRain.value = r0; S.post.soot.value = 0; this.Rn = null; };
-    if (M.state?.season === 'snow') return; S.each((dt, a) => { if (G !== S.gen) return true; const b = a - 16, e = S.eye(), k = sm(0, 7, b) * (1 - sm(48, 62, b)), n = 1 - sm(110, 170, Math.hypot(e[0] - p[0], e[1] - p[1])); if (b < 0) return false;
-      M.fall?.black(k * n); U.uWet.value = Math.max(w0, .75 * sm(3, 14, b) * (1 - sm(62, 95, b))); U.uRain.value = Math.max(r0, .7 * k); S.post.soot.value = .62 * sm(4, 40, b) * (S.low ? 1 - sm(85, 110, b) : 1); if (b > 112) { U.uWet.value = w0; U.uRain.value = r0; return true; } });
+    if (M.state?.season === 'snow') return; let sr = null; S.each((dt, a) => { if (G !== S.gen) { sr?.stop(.3); return true; } const b = a - 16, e = S.eye(), k = sm(0, 7, b) * (1 - sm(48, 62, b)), n = 1 - sm(110, 170, Math.hypot(e[0] - p[0], e[1] - p[1])); if (b < 0) return false;
+      if (k > .001 && !sr) sr = S.sound.rain(); sr?.power(k * n); if (b > 63 && sr && sr !== 1) { sr.stop(1); sr = { power() { }, stop() { } }; } M.fall?.black(k * n); U.uWet.value = Math.max(w0, .75 * sm(3, 14, b) * (1 - sm(62, 95, b))); U.uRain.value = Math.max(r0, .7 * k); S.post.soot.value = .62 * sm(4, 40, b) * (S.low ? 1 - sm(85, 110, b) : 1); if (b > 112) { U.uWet.value = w0; U.uRain.value = r0; return true; } });
   }
   // きのこ雲: 芯に火を残した柱が上り、傘は外へ巻きながら広がる
   cloud(p, { r, z, G }) {
