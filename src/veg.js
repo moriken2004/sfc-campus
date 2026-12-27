@@ -88,7 +88,7 @@ void main(){ vec4 s=texture(uImp,vUv); float a=s.a; if(uDepth>.5){ if(a<.4) disc
  vec3 P=vW+vFw*vBl.z*(sqrt(max(0.,1.-dot(vBl.xy,vBl.xy)))-.35), jt=(vRt*n.x+vUp*n.y)*vBl.z;      // 影は、平らな板の上でなく、樹冠の丸みの上で読む（板どうしが交わると、影の端が直線になる）。葉の向きで散らして境をほぐす
  float sh=(farSh(P+uSunD*2.2+jt*.40)+farSh(P+uSunD*(2.2+vBl.z*.30)-jt*.30)+farSh(P+uSunD*(2.2+vBl.z*.60)+jt.yzx*.35))/3.*smokeSh(vW)*mix(.45,1.,smoothstep(.0,.35,vI.y)); vec3 col=leafLit(al,tr,N,V,occ,sh,vW,vI.z); ${END} gl_FragColor.a=a; }`;
 
-const SAKURA = [[-80, -152], [-88, -163], [-101, -164], [-71, -167], [-78, -172], [-96, -173], [-75, -181], [-117, -174]];      // 鴨池の南東の岸の桜（2019 年 4 月の空撮。位置は、そこにある落葉樹のうち岸に近い 8 本とした）
+const SAKURA = [[-80, -152], [-88, -163], [-101, -164], [-71, -167], [-78, -172], [-96, -173], [-75, -181], [-117, -174], [-323, 141], [-311, 142], [-302, 143], [-291, 141], [-260, 141], [-244, 146], [-232, 144]];      // 鴨池の南東の岸の桜（2019 年 4 月の空撮。位置は、そこにある落葉樹のうち岸に近い 8 本とした）と、部室棟の前の土手の桜（7 本）
 const SPROUT = ['keyaki', 'konara', 'konara_f', 'zoki', 'naegi', 'kabudachi', 'momiji', 'shinanoki'];      // 4 月初めに芽吹いている木。同じ樹種でも 2 つの形のうち片方だけで、もう片方はまだ裸
 export class Veg {
   constructor(renderer, scene, gunzip, base, quality) { Object.assign(this, { r: renderer, s: scene, gunzip, base, low: quality === 'low' }); U.uHard.value = this.low ? 1 : 0; this.root = new T.Group(); this.root.name = 'veg'; this.root.matrixAutoUpdate = false; this.dirty = true; this.last = new T.Vector3(1e9, 0, 0); this.L = this.low ? { a: 14, b: 38, na: 24, nb: 80, px: 80 } : { a: 30, b: 74, na: 80, nb: 340, px: 144 }; }
