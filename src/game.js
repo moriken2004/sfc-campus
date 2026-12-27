@@ -2,7 +2,7 @@
 import * as T from '../lib/three.module.min.js';
 import { lean } from './lean.js';
 import { loadMap } from './map.js';
-import { Eye } from './eye.js'; import { CMP } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
+import { Eye } from './eye.js'; import { Steps } from './steps.js'; import { CMP } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
 const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
 const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
 // 記憶の少ない電話: 小さい絵で開く。開いている間 4 秒ごとに時刻を書き、閉じるか隠れると消す。残っていれば、前は途中で落ちたということなので、次は 1 段軽くする（1: 絵と影を小さく、2: 画面も粗く）
@@ -196,7 +196,8 @@ let ducks = null, duckT = 1.5; const duck = (dt, real) => { if (ducks) { ducks.s
 const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
 $('#c').addEventListener('webglcontextlost', () => { if (quality === 'low' && !document.hidden) try { localStorage.sfcLite = Math.min(2, lite + 1) + ',' + Date.now(); } catch { } });
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
-const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
+const feet = window.feet = new Steps(map, S);      // 足音
+const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); feet.update(P.down ? s : dt, P, av === doll ? null : av, cam);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 閃光の間は、目の慣れの計測を休む
 const draw = (dt, s) => {/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
   } else R.render(S, cam); if (!(post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
