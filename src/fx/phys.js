@@ -136,9 +136,14 @@ export class Phys {
   blast({ p, r = 6, J = 3000 }) {
     p = V3(p); for (const o of [...this.B, ...this.S]) {
       if (o.fx) continue; const c = o.p1, x = c.x - p[0], y = c.y - p[1], z = c.z - p[2], d = hypot(x, y, z) || 1e-3; if (d > r) continue;
-        const k = min(J * Math.pow(1 - d / r, 1.2) * min(1.4, o.r * o.r * 2) / o.m, 22) / d; if (this.S.has(o)) { if (k * d < .7) continue; this.wake(o); }
+        const k = min(J * Math.pow(1 - d / r, 1.2) * min(1.4, o.r * o.r * 2) / o.m, 22) / d; if (this.S.has(o)) { if (k * d < .7 || this.deb.cap && this.B.size > this.deb.cap / 14) continue; this.wake(o); }
       const u = [o.v.x + x * k, o.v.y + y * k, o.v.z + (z + d * .35) * k], s = o.b.angvel(); this.kick(o, u, [s.x + y * k * .3, s.y - x * k * .3, s.z]);
     } this.deb.blast(p, r, J);
+  }
+  // 吹き戻し: 中心へ吸い寄せる。dv = 1 回ごとに足す速さ m/s（中心に近いほど強い）、wake = 止まっている軽い物も起こす
+  pull({ p, r = 60, dv = 1, wake = false }) {
+    p = V3(p); for (const o of [...this.B, ...(wake ? this.S : [])]) { if (o.fx || o.m > 2600) continue; const c = o.p1, x = c.x - p[0], y = c.y - p[1], d = hypot(x, y) || 1e-3; if (d > r || d < 3) continue;
+      if (this.S.has(o)) { if (this.B.size > (this.deb.cap || 1500) / 16) continue; this.wake(o); } const k = d < 9 ? 0 : dv * Math.pow(1 - d / r, .6) / (1 + o.m / 900) / d, s = o.b.angvel(); this.kick(o, [o.v.x - x * k, o.v.y - y * k, o.v.z + d * k * .55], [s.x - y * k * .4, s.y + x * k * .4, s.z]); } this.deb.pull(p, r, dv, wake);
   }
   shake(s) { this.sh = { a: 2, hz: 1.6, t: 8, ...s, t0: this.t }; for (const o of [...this.S]) this.wake(o); this.t1 = this.t + this.sh.t; }
   person(P) { this.P = P; }
@@ -148,12 +153,13 @@ export class Phys {
 
   // ── 1 コマ
   step(dt) {
-    const nx = this.tc > 11 ? 1 : 2; dt = max(1e-4, min(dt, (nx + .5) * this.h - this.acc)); this.cut.tick(dt); const L = this.cut.last; if (L && (L.t += dt) > .25) this.cut.last = null; this.acc += dt; let n = 0;
+    const nx = this.tc > 11 ? 1 : 2; if (this.deb.cap && this.tc > 7 && this.count > 60) dt *= max(.45, 7 / this.tc);      // 大きな爆発の間だけ: 計算が重ければ、塊の時間を少しゆっくり進めて、コマの滑らかさを保つ
+    dt = max(1e-4, min(dt, (nx + .5) * this.h - this.acc)); this.cut.tick(dt); const L = this.cut.last; if (L && (L.t += dt) > .25) this.cut.last = null; this.acc += dt; let n = 0;
       while (this.acc >= this.h - 1e-9 && n < nx) { this.acc -= this.h; n++; const c = this.count, t = performance.now(); this.h = c > 140 || (c > 24 && this.tc > 5) ? 2 * H : c < 110 && this.tc < 3 ? H : this.h; this.sub(this.h);
       this.tc += (performance.now() - t - this.tc) * .2; } if (this.cr.length) this.crack1();      // 塊が多い間と、1 歩に 5 ms より長くかかる間は、1 歩を 1/30 秒にする（3 ms を切ったら戻す）。1 歩に 11 ms より長くかかる間は 1 コマ 1 歩までにして、時間のほうをゆっくり進める（破片も同じ dt）
     const a = this.acc / this.h; for (const o of this.B) { if (o.fx) continue; A.lerpVectors(o.p0, o.p1, a); Q.slerpQuaternions(o.q0, o.q1, a); if (o.pc) this.pose(o, A, Q);
       else o.draw?.(o.M.compose(A, Q, ONE), false); }
-    if (this.cut.left < 320) this.thin(); this.deb.step(dt); const mv = this.moving, s = this.map.sky.sun.shadow; if (mv && this.fr++ % 3 === 0) s.needsUpdate = true;
+    if (this.cut.left < 320) this.thin(); this.deb.step(dt); const mv = this.moving, s = this.map.sky.sun.shadow; if (mv && this.fr++ % (this.B.size > 60 ? 6 : 3) === 0) s.needsUpdate = true;
       if (this.was && !mv) { s.needsUpdate = true; this.map.far?.(); } this.was = mv;      // 構内全体の影は、みな止まってから 1 回だけ
   }
   sub(D) {
@@ -286,6 +292,7 @@ class Debris {
       const R_ = rng(seed * 31 + 7), M_ = k => this.cut.mat('fx_' + k), KS = {}, ks_ = k => KS[k] ||= (MIX[k] || [k]).map(M_), ks = ks_(kind || at?.[0]?.mat || 'conc');
     const bv = Array.isArray(v) ? v : null, sv = bv ? hypot(...bv) : v, d = bv ? bv.map(x => x / (sv || 1)) : n, a = abs(n[2]) < .8 ? [-n[1], n[0], 0] : [1, 0, 0], l = hypot(...a) || 1, b = [];
       r ??= min(2.6, sqrt(count) / 8); for (let k = 0; k < 3; k++) a[k] /= l; b.push(n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]);
+    if (this.cap) count = Math.ceil(count * max(.12, 1 - this.live / this.cap));      // 大きな爆発の間は、同時に動くかけらの数に上限をつける
     for (let c = 0; c < count; c++) {
       const i = this.top++ % NN, o = this.o[i % NS], sl = (i / NS) | 0, u = R_() * 6.283, q = sqrt(R_()) * r, e = Math.cos(u) * q, f = Math.sin(u) * q, s = size[0] * Math.pow(size[1] / size[0], Math.pow(R_(), 1.9));
         let g = 1, X, Y, Z; do { X = R_() * 2 - 1; Y = R_() * 2 - 1; Z = R_() * 2 - 1; g = X * X + Y * Y + Z * Z; } while (g > 1);
@@ -344,6 +351,8 @@ class Debris {
         if (st[i] === 2) { if (k * d < 1) continue; st[i] = 3; this.live++; this.tw[i] = 1e9; P[a + 2] += .02; V[a] = V[a + 1] = V[a + 2] = 0; } V[a] += x * k; V[a + 1] += y * k; V[a + 2] += (z + d * .5) * k;
     }
   }
-  reset() { this.st.fill(0); this.top = this.live = 0; this.fc.clear(); this.em = []; for (const o of this.o) o.count = 0; }
+  pull(p, r, dv, wake) { const n = min(this.top, NN), { P, V, st } = this; for (let i = 0; i < n; i++) { if (!st[i]) continue; const a = i * 3, x = P[a] - p[0], y = P[a + 1] - p[1], d = hypot(x, y) || 1e-3; if (d > r || d < 2) continue;
+    if (st[i] === 2) { if (!wake || i % 3 || this.live > (this.cap || 1500) * .8) continue; st[i] = 3; this.live++; this.tw[i] = 1e9; P[a + 2] += .02; V[a] = V[a + 1] = V[a + 2] = 0; } if (d < 16) { V[a] *= .72; V[a + 1] *= .72; } const k = d < 9 ? 0 : dv * 1.5 * Math.pow(1 - d / r, .6) / d; V[a] -= x * k; V[a + 1] -= y * k; V[a + 2] += d * k * .5; } }
+  reset() { this.cap = 0; this.st.fill(0); this.top = this.live = 0; this.fc.clear(); this.em = []; for (const o of this.o) o.count = 0; }
 }
 export { DENS, KINDS };

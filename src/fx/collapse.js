@@ -536,12 +536,14 @@ export class Collapse {
 
   // ── 5. 1 コマ
   update(dt) {
+    // 何棟も同時に崩れるときは、1 コマの計算の合計を約 13 ms に収める。足りない分だけ、時間の進みをゆっくりにする（コマは滑らかなまま）
+    const L = [...this.J.values()].filter(j => j.st === 'run'), many = L.length > 1, d = min(dt, .05), need = L.reduce((a, j) => a + (j.ms || 4), 0) * d / H, sl = many ? max(.22, min(1, 13 / max(need, 1e-6))) : 1; this.fr = (this.fr || 0) + 1;
     for (const j of this.J.values()) {
       if (j.gen) { const t0 = performance.now(); do { if (j.gen.next().done) { j.gen = null; break; } } while (performance.now() - t0 < (j.go ? 16 : 8)); } if (j.st === 'ready' && j.go) this.stage(j);
-        if (j.st !== 'run') continue; if (j.kl < j.src.length) { const C = this.map.col, e = min(j.src.length, j.kl + 3500); while (j.kl < e) C.kill(j.src[j.kl++]); } j.acc += min(dt, .05); let n = 0;
-        const t1 = performance.now(), m = (j.ms || 0) > 9 ? 1 : 2; while (j.acc >= H - 1e-6 && n < m) { j.acc -= H; n++; this.sub(j); }
+        if (j.st !== 'run') continue; if (j.kl < j.src.length) { const C = this.map.col, e = min(j.src.length, j.kl + 3500); while (j.kl < e) C.kill(j.src[j.kl++]); } j.acc += d * sl; let n = 0;
+        const t1 = performance.now(), m = many ? 1 : (j.ms || 0) > 9 ? 1 : 2; while (j.st === 'run' && j.acc >= H - 1e-6 && n < m) { j.acc -= H; n++; this.sub(j); }
         if (n) j.ms = (j.ms || 0) * .8 + .2 * (performance.now() - t1) / n; if (n === m) j.acc = min(j.acc, H * .999); this.draw(j, j.acc / H); if ((j.fh = (j.fh || 0) + 1) % 5 === 1) this.relieve(j);
-        j.chips.step(n * H); if ((j.fr = (j.fr || 0) + 1) & 1) this.map.sky.sun.shadow.needsUpdate = true;
+        j.chips.step(n * H); if (many ? this.fr % 4 === 0 : (j.fr = (j.fr || 0) + 1) & 1) this.map.sky.sun.shadow.needsUpdate = true;
     }
   }
   sub(j) {

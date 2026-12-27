@@ -1,6 +1,6 @@
 // 演出の指揮: 種類ごとの段取り（時刻つきの台本）で、割る・飛ばす・燃やす・鳴らす・揺らすを、順番に呼ぶ
 //   const show = await Show.create({ renderer, scene, map, cam, P, post, quality, knock });
-//   show.fire('blast'|'shell'|'beam'|'meteor'|'collapse'|'quake'|'fire', 狙い { p, n, d, i, tree, sky }, { mode, seed, power })      'beam' だけは { aim(狙い), stop() } を返す
+//   show.fire('blast'|'shell'|'beam'|'breath'|'meteor'|'collapse'|'quake'|'fire', 狙い { p, n, d, i, tree, sky }, { mode, seed, power })      'beam' だけは { aim(狙い), stop() } を返す
 //   毎コマ  s = show.tick(dt)（演出の時間の進み。人とカメラは実時間）→ show.update(s, dt)
 //   show.speed = 1 | .5 | .25 | .1 | 0    show.again() 同じ種でもう一度    show.reset() もとに戻す    show.shake = { on, p, r } カメラの揺れ    show.sound = 音
 //   部品（煙・火花・衝撃波・割る・剛体・部屋・窓・崩壊・草木）は、無いものと、誤りの出た呼び出しを飛ばして進む。await show.ready() で、撃つ前の用意（部屋を作る、棟の割り方を計算する）が終わるまで待つ
@@ -33,7 +33,7 @@ export class Show {
     const fx = post ? [part('./smoke.js', async m => { const s = new m.Smoke(R, { quality, base: './data/' }); await s.load(); post.fx.add(s.mesh || s.scene); const f = s.puff.bind(s);
       s.puff = o => { const c = o.kind === 'crawl'; if (o.v && (c || o.kind === 'dust')) o = this.slope(o); f(c ? { ...o, p: [o.p[0], o.p[1], o.p[2] - Math.min(.7, .16 * (o.r || 1))] } : o); }; return s; }),
       part('./sparks.js', m => new m.Sparks(post, { quality })), part('./shock.js', m => new m.Shock(post)), part('./streak.js', m => { this.halo = new m.Halo(post, map); return new m.Streaks(post, scene); })] : [];
-    [this.smoke, this.sparks, this.shock, this.streak] = await Promise.all(fx); this.cut = await part('./cut.js', m => new m.Cut(map));
+    [this.smoke, this.sparks, this.shock, this.streak] = await Promise.all(fx); this.breath = post && this.streak && await part('./breath.js', m => new m.Breath(this)); if (this.breath) { this.calm_ = CALM < 1 ? .55 : 1; await this.breath.made; } this.cut = await part('./cut.js', m => new m.Cut(map));
       this.phys = this.cut && await part('./phys.js', m => m.Phys.create(map, this.cut)); this.rooms = this.cut && await part('./room.js', m => new m.Rooms(map, this.cut, this.phys).load());
       this.glass = await part('./glass.js', m => new m.Glass(map, this.cut, this.phys)); this.collapse = this.phys && await part('./collapse.js', m => new m.Collapse(map, this.cut, this.phys, this.rooms));
       this.flora = await part('./flora.js', m => new m.Flora(map, this.phys, { sparks: this.sparks, smoke: this.smoke, sound: this.sound, scene, quality }));
@@ -90,9 +90,9 @@ export class Show {
     const there = on => { this.cam = on ? c2 : cam; if (on) { eye0.copy(U.uEye.value); U.uEye.value.copy(c2.position); } else U.uEye.value.copy(eye0); };
     const go = async (N, draw) => {
       there(true); this.sound = quiet; this.burst(z, n, .2, X(), { wall: !!b, person: 0, fires: 2, trails: 2, glass: 26 }); if (b) this.do('glass', 'hit', { p: z, n, r: .8, v: 3, seed: 1 });
-        const S = ['beam', 'shell', 'meteor'].map(kind => this.streak?.ray({ a: mad(mad(z, up, 3), n, 1), b: mad(z, n, 1), r: .05, kind })), m = this.streak?.melt({ w: .1 }), g = this.floor(mad(z, n, 2), 30),
+        const S = ['beam', 'shell', 'meteor', 'breath'].map(kind => this.streak?.ray({ a: mad(mad(z, up, 3), n, 1), b: mad(z, n, 1), r: .05, kind })), m = this.streak?.melt({ w: .1 }), g = this.floor(mad(z, n, 2), 30), bb = this.breath,
         y = g ? [z[0] + n[0] * 2, z[1] + n[1] * 2, g.z] : z; for (const q of [0, .2, .4]) m?.to(mad(y, [1, 0, 0], q), up, .1);
-      this.do('streak', 'crack', { p: y, n: up, ray: (o, d, q) => map.col.ray(o, d, q), size: 1, seed: 1, w: .01 }); there(false); for (let i = 0; i < N; i++) { there(true); this.update(1 / 60, 1 / 60);
+      if (bb) { bb.u.uC.value.set(...mad(z, n, 1)); bb.u.uR.value = .05; bb.m.visible = true; } this.do('streak', 'crack', { p: y, n: up, ray: (o, d, q) => map.col.ray(o, d, q), size: 1, seed: 1, w: .01 }); there(false); for (let i = 0; i < N; i++) { there(true); this.update(1 / 60, 1 / 60);
         post.flash.set(0, 0, 0); if (draw.includes(i)) { map.sky.sun.shadow.needsUpdate = true; post.out = out; try { post.render(scene, c2, 1 / 60); } finally { post.out = null; } if (i > 2 && !this.low) this.mirror(scene, c2); this.pin(); map.sky.sun.shadow.needsUpdate = true; } there(false);
         if (i % 3 === 0) await wait(); } for (const q of S) q?.stop();
     }, s0 = this.shake.on, end = () => { this.reset(); this.shake.on = s0; this.t = 0; this.last = null; post.flash.set(0, 0, 0); };
@@ -133,7 +133,7 @@ export class Show {
     if (s > 0) { const L = this.run; this.run = []; const K = L.filter(r => { r.a += s; try { return !r.f(s, r.a); } catch (e) { this.oops('続き', e); return false; } }); this.run = K.concat(this.run); }
       this.dustN = Math.max(0, this.dustN - s * 46);
     if (this.phys?.moving !== false) this.do('phys', 'step', s); this.do('collapse', 'update', s); this.do('glass', 'update', s); this.do('rooms', 'update', s, this.cam); if (this.any && !this.hot) this.do('rooms', 'under', this.P); if (!this.hot) this.do('peek', 'step'); this.do('flora', 'update', s, this.cam);
-      this.marks(s); this.do('smoke', 'update', s, this.cam, this.map); this.do('sparks', 'update', s, this.cam, this.map); this.do('shock', 'update', s, this.cam); this.do('streak', 'update', s); this.do('halo', 'update', this.cam, this.smoke, this.hot); this.sway();
+      this.marks(s); this.do('smoke', 'update', s, this.cam, this.map); this.do('sparks', 'update', s, this.cam, this.map); this.do('shock', 'update', s, this.cam); this.do('streak', 'update', s); this.do('breath', 'update', s); this.do('halo', 'update', this.cam, this.smoke, this.hot); this.sway();
       this.do('sound', 'update', s, this.cam, this._v ? this.k : 0);
   }
 
@@ -465,6 +465,8 @@ export class Show {
     });
     return { aim: q => { T1 = [...q.p]; if (!play) rec.path.push([(this.t - (rec.t0 ??= this.t)), T1]); }, stop: () => { end = true; } };
   }
+  // 放射熱線: 段取りは breath.js
+  breath_(h, X) { this.pq.push(() => this.do('breath', 'run', h, X)); }
   // 隕石: 空のかなたから燃えながら落ち、地面をえぐり、まわりの木をなぎ倒す
   meteor_(h, X) {
     const up = [0, 0, 1], r = X.k(4), p = h.sky ? (() => { const g = this.floor([h.p[0], h.p[1], 90], 200); return g ? [h.p[0], h.p[1], g.z] : h.p; })() : h.p, e = this.eye(), f = sub(p, e),
@@ -678,7 +680,7 @@ export class Show {
   reset() {
     this.gen++; this.calm = 1; this.hd = []; this.nc = this.nh = 0; this.lamp?.(); this.Q.length = this.run.length = this.jobs.length = this.pq.length = this.sk.length = this.mk.length = 0; this.pre = null;
       this.unbend(); this.cw?.clear(); this.onwait?.(false); for (const f of [...this.fl]) f.off(); this.fl = []; this.sound.stop();
-      for (const k of ['collapse', 'glass', 'flora', 'phys', 'rooms', 'cut']) this.do(k, 'reset'); for (const k of ['smoke', 'sparks', 'shock', 'streak', 'halo']) this.do(k, 'clear'); this.marks(0); this.sway();
+      for (const k of ['collapse', 'glass', 'flora', 'phys', 'rooms', 'cut']) this.do(k, 'reset'); for (const k of ['smoke', 'sparks', 'shock', 'streak', 'halo', 'breath']) this.do(k, 'clear'); this.marks(0); this.sway();
       if (this.post) this.post.flash.set(0, 0, 0); this.map.sky.sun.shadow.needsUpdate = true; this.any = false;
     const P = this.P; P.down = 0; if (!P.fly) { const g = this.map.col.floor(P.p.x, P.p.y, P.p.z + 3.2, 9); if (g && g.z > P.p.z + .1) { P.p.z = g.z + .02; P.v.set(0, 0, 0); } } this.onspeed?.();
   }

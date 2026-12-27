@@ -151,9 +151,9 @@ const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; els
 const side = () => { $$('[data-fx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.fx === kind)); $$('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('#mode').hidden = kind !== 'collapse'; $('#side').hidden = !kind && !show?.any; $('#dot').hidden = !kind || document.pointerLockElement !== cv; cv.style.cursor = kind ? 'crosshair' : '';
   $$('[data-s]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === (show ? show.speed : 1))); $('#snd').classList.toggle('off', !!show?.sound?.mute);
-  $('#keys').textContent = kind ? 'クリック 発動　ドラッグ 見回す　Q 遅く　P 止める　T もう一度　R 戻す' : 'WASD 移動　Shift 走る　Space 跳ぶ　V 視点　F 飛ぶ　1–7 壊す'; };
+  $('#keys').textContent = kind ? 'クリック 発動　ドラッグ 見回す　Q 遅く　P 止める　T もう一度　R 戻す' : 'WASD 移動　Shift 走る　Space 跳ぶ　V 視点　F 飛ぶ　1–8 壊す'; };
 const speed = v => ready().then(s => { s.speed = v; side(); }).catch(() => { }), KS = [1, .5, .25, .1]; let last = 1;
-const hot = c => { const m = /^(?:Digit|Numpad)([1-7])$/.exec(c); if (m) pick($$('[data-fx]')[m[1] - 1].dataset.fx); if (!show) return; if (c === 'KeyQ') speed(KS[(KS.indexOf(show.speed) + 1) % 4]);
+const hot = c => { const m = /^(?:Digit|Numpad)([1-8])$/.exec(c); if (m) pick($$('[data-fx]')[m[1] - 1].dataset.fx); if (!show) return; if (c === 'KeyQ') speed(KS[(KS.indexOf(show.speed) + 1) % 4]);
   if (c === 'KeyP') { if (show.speed) last = show.speed; speed(show.speed ? 0 : last); } if (c === 'KeyT') show.again(); if (c === 'KeyR') show.reset(); if (c === 'KeyM') $('#snd').click(); };
 $$('[data-fx]').forEach(b => b.addEventListener('click', () => { pick(b.dataset.fx); b.blur(); })); $$('[data-m]').forEach(b => b.addEventListener('click', () => { pick(kind, b.dataset.m); b.blur(); }));
   $$('[data-s]').forEach(b => b.addEventListener('click', () => { speed(+b.dataset.s); b.blur(); }));
@@ -199,7 +199,7 @@ $('#c').addEventListener('webglcontextrestored', () => location.reload());      
 const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 閃光の間は、目の慣れの計測を休む
 const draw = (dt, s) => {/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
-  } else R.render(S, cam); if (!(post?.glare > .04)) eyeA.after(dt); };
+  } else R.render(S, cam); if (!(post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
 // 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
 const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 2500, paceWas = null, paceHold = 0, paceBack = 8000;

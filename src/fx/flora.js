@@ -55,6 +55,11 @@ export class Flora {
   around(p, r, n = 60) { const I = this.v.I, L = []; for (let i = 0; i < this.v.M; i++) { const o = i * 8, t = this.M.get(i), dx = I[o] - p[0], dy = I[o + 1] - p[1]; if (dx * dx + dy * dy > r * r) continue;
     const s = t ? t.sz : I[o + 5]; if (s <= 0) continue; const h = this.v.V[I[o + 6]].real[0] * s, z = cl(p[2], I[o + 2], I[o + 2] + h), d = Math.hypot(dx, dy, z - p[2]); if (d < r) L.push([d, i, dx, dy, h]); }
     return L.sort((a, b) => a[0] - b[0]).slice(0, n); }
+  // 吹き戻し: 木は中心の側へしなり、置いた物は中心へ引かれる
+  pull({ p, r = 60, f = 1 }) {
+    for (const [d, i, dx, dy] of this.around(p, r, this.low ? 24 : 60)) { const l = Math.hypot(dx, dy) || 1, t = this.take(i); if (!t) break; this.q.push([this.t + d / 160, () => this.gust(t, -dx / l, -dy / l, f * (1 - d / r))]); }
+    for (const g of this.G.values()) for (const [k, c] of this.at(g)) { const x = c[0] - p[0], y = c[1] - p[1], d = Math.hypot(x, y); if (d > r || d < 4) continue; this.kick(g, k, c, [c[0] + x, c[1] + y, c[2] - 1], 2.6 * f * (1 - d / r), Math.max(.6, d - g.rad)); }
+  }
   blast({ p, r = 34, power = 1 }) {
     const q = Math.cbrt(power), col = this.map.col; let n = 0; for (const [d, i, dx, dy, h] of this.around(p, r, this.low ? 40 : 90)) {
       const l = Math.hypot(dx, dy) || 1, I = this.v.I, o = i * 8, c = [I[o], I[o + 1], I[o + 2] + Math.min(h * .5, 4)], e = [c[0] - p[0], c[1] - p[1], c[2] - p[2]], L = Math.hypot(...e) || 1,

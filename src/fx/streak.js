@@ -36,6 +36,10 @@ void main(){ float x=vQ.x, L=vQ.z, y=vQ.y, w=uR*mix(uTa,1.,clamp(x/L,0.,1.)), e=
 #endif
 #if KIND==0
  float a=texture2D(uGrime,vec2(x*.017-uTime*2.3,y*.055+uSeed)).r, b=texture2D(uGrime,vec2(x*.051-uTime*5.1,y*.13+.4)).g, q=a*.65+b*.45, r1=r*(1.24-.52*q), st=.5+.5*sin(x*.62-uTime*74.); c=vec3(1.,.93,.78)*13.*exp(-r1*r1*2.6)+vec3(1.,.60,.16)*(3.4+3.2*q+1.2*st)*exp(-r1*r1*.62)+vec3(1.,.27,.035)*(.55+.9*q)*exp(-r1*1.05); c*=smoothstep(5.,3.6,r)*(.90+.10*sin(uTime*211.)+.10*sin(uTime*97.));
+#elif KIND==3
+ // 放射熱線: 白く太い芯、そのまわりの青い光、流れる筋と、はがれて散る光の布
+ float a=texture2D(uGrime,vec2(x*.0061-uTime*1.9,y*.05+uSeed)).r, b=texture2D(uGrime,vec2(x*.019-uTime*4.3,y*.12+.4)).g, d3=texture2D(uGrime,vec2(x*.0033-uTime*.9,y*.031+uSeed+.2)).b, q=a*.6+b*.5, r1=r*(1.30-.62*q), st=.5+.5*sin(x*.21-uTime*61.);
+ c=vec3(1.,.93,.90)*17.*exp(-pow(r1*.92,4.))+vec3(.50,.80,1.)*(4.2+3.*q+1.4*st)*exp(-r1*r1*.55)+vec3(.05,.34,1.)*(.9+2.6*d3*d3)*exp(-r1*.80); c*=smoothstep(5.,3.2,r)*(.91+.09*sin(uTime*187.)+.08*sin(uTime*83.));
 #elif KIND==1
  float t=pow(u,2.2); c=(vec3(1.,.90,.70)*16.*exp(-r*r*3.2)+vec3(1.,.42,.09)*2.6*exp(-r*1.5))*t*smoothstep(5.,3.5,r);
 #else
@@ -93,7 +97,7 @@ export class Streaks {
   ray({ a, b, r = .3, kind = 'beam', k = 1, taper = 1, seed = 0 }) {
     const P = (this.pool ||= {})[kind] ||= []; let m = P.pop();
       if (!m) { m = new T.Mesh(this.quad, new T.ShaderMaterial({ vertexShader: RV, fragmentShader: RF, uniforms: { ...D, uA: V(new T.Vector3()), uB: V(new T.Vector3()), uR: V(0), uTa: V(1), uK: V(1),
-      uTime: this.t, uGrime: U.uGrime, uSeed: V(0) }, defines: { KIND: { beam: 0, shell: 1, meteor: 2 }[kind] }, side: T.DoubleSide, ...PREMUL, depthTest: false })); m.frustumCulled = false; m.name = 'fx_ray';
+      uTime: this.t, uGrime: U.uGrime, uSeed: V(0) }, defines: { KIND: { beam: 0, shell: 1, meteor: 2, breath: 3 }[kind] }, side: T.DoubleSide, ...PREMUL, depthTest: false })); m.frustumCulled = false; m.name = 'fx_ray';
       } const u = m.material.uniforms; u.uA.value.set(...a); u.uB.value.set(...b); u.uR.value = r; u.uTa.value = taper; u.uK.value = k; u.uSeed.value = seed % 7 * .137; m.visible = true;
       (this.post.fine || this.post.fx).add(m);
     const o = { m, set(a, b) { u.uA.value.set(...a); u.uB.value.set(...b); }, get k() { return u.uK.value; }, set k(v) { u.uK.value = v; m.visible = v > .002; }, get r() { return u.uR.value;

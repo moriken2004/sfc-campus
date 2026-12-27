@@ -224,7 +224,7 @@ export class Glass {
   // 枠に残っていた破片が、枠ごと揺すられて抜け落ちる
   drop(w, q) {
     const S = this.shards, F = S.F, n = w.n, zg = this.floors(w.c[0] + n[0] * 4, w.c[1] + n[1] * 4, w.c[2] + 1), z0 = zg.length ? zg[zg.length - 1] : w.c[2] - 5;
-    for (const f of w.rm || []) { const i = f * 16, c = [F[i], F[i + 1], F[i + 2]], a = .2 + 1.4 * q(), v = [n[0] * a + (q() - .5) * .8, n[1] * a + (q() - .5) * .8, -.8 * q()], tl = this.fall(c, v, 1.6, false, z0)[1],
+    for (const f of w.rm || []) { if (f < 0) continue; const i = f * 16, c = [F[i], F[i + 1], F[i + 2]], a = .2 + 1.4 * q(), v = [n[0] * a + (q() - .5) * .8, n[1] * a + (q() - .5) * .8, -.8 * q()], tl = this.fall(c, v, 1.6, false, z0)[1],
       th = q() * 6.28, z = q() * 2 - 1, r = Math.sqrt(1 - z * z), t0 = this.t + q() * q() * .4; F.set([...c, t0, ...v, tl, cos(th) * r, sin(th) * r, z, 2 + q() * 6, ...n, 1], i);
         this.end = max(this.end || 0, t0 + tl); }
     if (w.rm) S.dt = true; w.rm = null;

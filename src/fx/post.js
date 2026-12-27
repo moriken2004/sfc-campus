@@ -68,19 +68,30 @@ void main(){ vec3 a=S(-2.,2.), b=S(0.,2.), c=S(2.,2.), d=S(-2.,0.), e=S(0.,0.), 
 const F_UP = /* glsl */`varying vec2 vU; uniform sampler2D t; uniform vec2 uP; uniform float uK; vec3 S(float x,float y){ return texture2D(t,vU+vec2(x,y)*uP).rgb; }
 void main(){ gl_FragColor=vec4((S(0.,0.)*4.+(S(-1.,0.)+S(1.,0.)+S(0.,-1.)+S(0.,1.))*2.+S(-1.,-1.)+S(1.,-1.)+S(-1.,1.)+S(1.,1.))*uK/16.,0.); }`;
 const F_LAST = /* glsl */`varying vec2 vU; uniform sampler2D tS, tF, tG, tW, tB; uniform highp sampler2D tZ, tH;
-uniform highp vec4 uNF; uniform vec3 uFlash, uFlP; uniform float uX, uBk; uniform vec4 uHas; ${UNDEV}
+uniform highp vec4 uNF; uniform vec3 uFlash, uFlP, uAir, uGrP; uniform vec4 uGr; uniform highp vec4 uHt; uniform highp vec3 uHk; uniform float uSt; uniform highp mat4 uCw; uniform float uX, uBk; uniform vec4 uHas; ${UNDEV}
 vec3 dv(vec3 c){ c/=uX;
 #ifdef TONE_MAPPING
  c=toneMapping(c);
 #endif
  return linearToOutputTexel(vec4(c,1.)).rgb; }
+// 焼けた面: 奥行きから画素の場所を求め、爆心に近く、爆心を向いた面ほど熱い。冷めると表面から黒い皮が張り、割れ目だけが赤く残る。壁では縦に垂れる
+float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+float vn(vec3 p){ vec3 i=floor(p), f=p-i; f*=f*(3.-2.*f); vec2 e=vec2(0.,1.); vec4 a=mix(vec4(hs(i),hs(i+e.xyx),hs(i+e.xxy),hs(i+e.xyy)),vec4(hs(i+e.yxx),hs(i+e.yyx),hs(i+e.yxy),hs(i+e.yyy)),f.x); a.xy=mix(a.xz,a.yw,f.y); return mix(a.x,a.y,f.z); }
+vec4 melt(vec2 v,float z){ highp vec3 P=(uCw*vec4((v*2.-1.)*vec2(uHk.y/uNF.z,uHk.y)*z,-z,1.)).xyz, d=uHt.xyz-P; float r=length(d)/uHt.w; if(r>1.15) return vec4(0.);
+ vec3 N=cross(dFdx(P),dFdy(P)); N/=max(length(N),1e-9); float w=1.-smoothstep(.35,.75,abs(N.z)), fc=mix(1.,.62+.60*smoothstep(-.1,.7,dot(N,normalize(d+vec3(0.,0.,6.)))),.8); P-=fract(uHt.xyz)*0.; vec3 q=vec3(P.xy,P.z*mix(1.,.30,w)+uHk.z*.10*w);
+ float a=vn(q*.55), b=vn(q*1.9+5.), c=vn(q*6.3+9.), n=a*.45+b*.33+c*.22, age=1.-uHk.x, k=smoothstep(1.05,.12,r+(n-.5)*.55)*fc;
+ float cr=min(abs(b-.5+(c-.5)*.35),abs(a-.5+(c-.5)*.22)*1.4), crust=smoothstep(.02,.02+.16*(1.-.55*age),cr), t=k*uHk.x*1.75*(.72+.62*n)*mix(1.28,mix(1.,.34,smoothstep(.05,.6,age)),crust);
+ vec3 g=vec3(1.,.09,.008)*1.1*smoothstep(.14,.46,t)+vec3(1.,.33,.04)*2.8*smoothstep(.42,.86,t)+vec3(1.,.68,.28)*5.5*smoothstep(.8,1.35,t)+vec3(1.,.9,.75)*6.*smoothstep(1.3,1.9,t); return vec4(g,smoothstep(.05,.45,k)*smoothstep(0.,.25,uHk.x)); }
+// 黒い雨のあと: 壁には縦の筋、地面にはまだらの黒いしみ
+float stain(vec2 v,float z){ highp vec3 P=(uCw*vec4((v*2.-1.)*vec2(uHk.y/uNF.z,uHk.y)*z,-z,1.)).xyz; float r=length(P-uHt.xyz); if(r>190.) return 0.; vec3 N=cross(dFdx(P),dFdy(P)); N/=max(length(N),1e-9); float w=1.-smoothstep(.35,.75,abs(N.z)); vec3 q=vec3(P.xy*mix(1.1,3.4,w),P.z*mix(1.1,.16,w));
+ float n=vn(q)*.6+vn(q*2.7+3.)*.4; return uSt*smoothstep(190.,90.,r)*(.18+.72*smoothstep(.62-.22*uSt,.80-.16*uSt,n)); }
 float lz(vec2 u){ return uNF.x*uNF.y/(uNF.y-texture2D(tZ,u).r*(uNF.y-uNF.x)); }
 // 奥行きの近い所の値を重く見て、半分の描画面を元の大きさに戻す
 vec4 up(sampler2D t,vec2 u,float z){ vec2 s=vec2(textureSize(tH,0)), p=u*s-.5, f=fract(p); ivec2 i=ivec2(floor(p)), m=ivec2(s)-1; float W=0.; vec4 r=vec4(0.);
  for(int k=0;k<4;k++){ ivec2 o=ivec2(k&1,k>>1), q=clamp(i+o,ivec2(0),m); float w=(o.x==1?f.x:1.-f.x)*(o.y==1?f.y:1.-f.y)+.004, e=(texelFetch(tH,q,0).r-z)/(z*.03+.08);
   w/=1.+e*e; r+=texelFetch(t,q,0)*w; W+=w; }
  return r/W; }
-void main(){ vec2 u=vU; float z=uHas.x+uHas.z>.5?lz(u):0.;
+void main(){ vec2 u=vU; float z=uHas.x+uHas.z>.5||uGr.w>.002||uHk.x>.002||uSt>.002?lz(u):0.;
  if(uHas.z>.5){ vec4 w=up(tW,u,z); vec2 o=w.xy*vec2(uNF.z,1.); if(dot(o,o)>1e-9){ float n=w.w>1e-4?w.w/max(w.z,1e-6):0.;      // ずらした先が、ゆがむ空気より手前の物なら、ずらす量を減らす
   for(int i=0;i<3;i++){ if(lz(clamp(u+o,.001,.999))>n*.97-.05) break; o*=i<2?.45:0.; } u=clamp(u+o,.001,.999); z=lz(u); } }
  vec3 x=texture2D(tS,u).rgb, o=x, e=vec3(0.); float a=1.;
@@ -88,7 +99,12 @@ void main(){ vec2 u=vU; float z=uHas.x+uHas.z>.5?lz(u):0.;
  if(uHas.y>.5){ vec4 g=texture2D(tG,u); float k=1.-clamp(g.a,0.,1.); a*=k; e=e*k+max(g.rgb,0.)*uX; }
  if(uHas.w>.5) e+=texture2D(tB,vU).rgb*uBk;
  if(mx(uFlash)>1e-4){ vec2 d=(vU-uFlP.xy)/vec2(uNF.z,1.); float q=dot(d,d); e+=uFlash*mix(1.,.03+.8*exp(-q*22.)+1.5/(1.+q*140.),uFlP.z); }
- if(a<.9995||mx(e)>3e-4){ vec3 l=undev(clamp(x,0.,1.)); o=dv(l*a+e)+(x-dv(l))*a; }      // 何も重ならない画素は、描いたままの値を出す。重なる画素も、逆算の誤差を差し引く
+ if(uGr.w>.002||uHk.x>.002||uSt>.002){      // 画面全体の色（放射熱線）。強く光る物はそのまま残し、日なたの面と煙だけを染める
+  vec3 l=undev(clamp(x,0.,1.)), g=mix(vec3(1.),uGr.rgb,uGr.w); vec2 d=(vU-uGrP.xy)/vec2(uNF.z,1.); l=mix(l,vec3(dot(l,vec3(.3,.6,.1))),.45*uGr.w+.42*uSt*uGr.w)*g; e*=mix(g,vec3(1.),smoothstep(1.1,4.5,mx(e)));
+  if(uSt>.002&&z<500.) l*=1.-stain(u,z);
+  if(uHk.x>.002&&z<600.){ vec4 m=melt(u,z); l=l*(1.-.86*m.a)+m.rgb; }
+  o=dv(l*a+e+uAir*uGr.w*(.10+.90*exp(-dot(d,d)*3.2)*uGrP.z)*(.10+1.05*(1.-exp(-max(z-3.,0.)/55.)))); }      // 光るのは奥の空気。手前の物は影絵になる
+ else if(a<.9995||mx(e)>3e-4){ vec3 l=undev(clamp(x,0.,1.)); o=dv(l*a+e)+(x-dv(l))*a; }      // 何も重ならない画素は、描いたままの値を出す。重なる画素も、逆算の誤差を差し引く
  gl_FragColor=vec4(o,1.); }`;
 
 export class Post {
@@ -101,7 +117,7 @@ export class Post {
     this.qc = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.qs = new T.Scene(); this.q = new T.Mesh(g, null); this.q.frustumCulled = false; this.qs.add(this.q); this.qs.matrixWorldAutoUpdate = false;
     const U = this.u = {
       tS: V(null), tF: V(black), tG: V(black), tW: V(black), tB: V(black), tZ: V(null), tH: V(null), uNF: V(new T.Vector4()),
-      uInv: V(invTab()), uFlash: V(new T.Vector3()), uFlP: V(new T.Vector3()), uX: V(1), uT: V(8), uBk: V(0), uHas: V(new T.Vector4())
+      uInv: V(invTab()), uFlash: V(new T.Vector3()), uFlP: V(new T.Vector3()), uGr: V(this.grade = new T.Vector4(1, 1, 1, 0)), uAir: V(this.air = new T.Vector3()), uGrP: V(new T.Vector3(.5, .5, 1)), uHt: V(this.heat = new T.Vector4(0, 0, 0, 1)), uHk: V(this.heatK = new T.Vector3()), uSt: this.soot = V(0), uCw: V(new T.Matrix4()), uX: V(1), uT: V(8), uBk: V(0), uHas: V(new T.Vector4())
     };
     const M = (f, u = U, o = {}) => new T.ShaderMaterial({ vertexShader: QV, fragmentShader: f, uniforms: u, depthTest: false, depthWrite: false, toneMapped: false, blending: T.NoBlending, ...o });
     const P = k => ({ t: V(null), uP: V(new T.Vector2()), uK: V(k) });
@@ -132,10 +148,10 @@ export class Post {
     const q = Math.exp(-(fl.equals(f0) ? dt : Math.max(0, dt - 1 / 60)) / this.flashT), g = this.glare, k = g > 0 ? Math.max(0, (g + .12) * q - .12) / g : 0;
     f0.copy(fl.set(fl.x * k, fl.y * k ** 1.12, fl.z * k ** 1.3).multiplyScalar(.9999)); const fs = this.glare > 1e-3;      // 弱まるほど、少しだけ赤みが残る
     D.uExp.value = u.uX.value = X;
-    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs && !this.force)) { R.setRenderTarget(this.out); R.render(scene, cam); R.setRenderTarget(null); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
+    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs && !(this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002) && !this.force)) { R.setRenderTarget(this.out); R.render(scene, cam); R.setRenderTarget(null); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
     R.getDrawingBufferSize(this.sz); if (this.sz.x !== this.w || this.sz.y !== this.h || !this.S) this.alloc(this.sz.x, this.sz.y);
     const { S, H, B, m } = this, ar = R.info.autoReset, ac = R.autoClear, ca = R.getClearAlpha(), pix = 2 * Math.tan(cam.fov * Math.PI / 360) / cam.zoom; R.getClearColor(this.cc);
-    S.resolveDepthBuffer = fx || fi || wa; R.setRenderTarget(S); R.render(scene, cam);      // 重ねる物が無いコマは、奥行きを読める形に落とす手間を省く
+    S.resolveDepthBuffer = fx || fi || wa || this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002; u.uCw.value.copy(cam.matrixWorld); this.heatK.y = pix / 2; R.setRenderTarget(S); R.render(scene, cam);      // 重ねる物が無いコマは、奥行きを読める形に落とす手間を省く
     R.info.autoReset = false; R.autoClear = false;
     u.uNF.value.set(cam.near, cam.far, H.height / H.width, 0); u.tZ.value = S.depthTexture; u.tS.value = S.texture; u.tH.value = H.texture; u.uHas.value.set(+fx, +fi, +wa, +(this.bloom.k > 0));
     const layer = (k, s) => {
@@ -153,6 +169,7 @@ export class Post {
     if (fs && this.flashAt) {
       const q = this.v3.copy(this.flashAt).applyMatrix4(cam.matrixWorldInverse), k = q.z < -.1; q.applyMatrix4(cam.projectionMatrix); u.uFlP.value.set(k ? q.x * .5 + .5 : 9, k ? q.y * .5 + .5 : 9, 1);      // 目の後ろの光は、ほとんどかぶらない
     } else u.uFlP.value.z = 0;
+    if (this.grade.w > .002 && this.gradeAt) { const q = this.v3.copy(this.gradeAt).applyMatrix4(cam.matrixWorldInverse), k = q.z < -.1; q.applyMatrix4(cam.projectionMatrix); u.uGrP.value.set(k ? q.x * .5 + .5 : .5, k ? q.y * .5 + .5 : .5, k ? 1 : .35); }
     u.uFlash.value.copy(fl); this.pass(m.last, this.out); if (this.out) R.setRenderTarget(null); R.autoClear = ac; R.info.autoReset = ar;
   }
   get glare() { return Math.max(this.flash.x, this.flash.y, this.flash.z); }      // いまの閃光の強さ（目の慣れの計測を休むかどうかに使う）
