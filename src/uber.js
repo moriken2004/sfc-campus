@@ -215,7 +215,10 @@ const SURF = /* glsl */`
   if(b.y>.5){ vec3 t=texture(uDet,vec3(uv/b.z,b.y)).rgb; float l=t.r*2.; vec3 t2=texture(uDet,vec3(uv/(b.z*5.3)+.37,b.y)).rgb; l=mix(l,l*t2.r*2.,.35); gB*=mix(1.,l,b.w); vec2 n=(t.gb*2.-1.)*b.w*1.1*smoothstep(40.,4.,dist); vec3 dx=dFdx(vWP), dy=dFdy(vWP); vec2 ux=dFdx(uv), uy=dFdy(uv); float dt=ux.x*uy.y-ux.y*uy.x; if(abs(dt)>1e-12&&dist<40.){ vec3 tu=normalize((dx*uy.y-dy*ux.y)/dt), tv=normalize((dy*ux.x-dx*uy.x)/dt); gN=normalize(gN+tu*n.x+tv*n.y); } }
   vec3 g1=texture2D(uGrime,Np.z>.6?wp.xy/9.:vec2(uv.x/4.3,uv.y/9.)).rgb, g2=texture2D(uGrime,Np.z>.6?wp.xy/31.:uv/17.).rgb; float por=d.z;
   gB*=mix(1.,(.90+.20*g1.b)*(.92+.16*g2.b),por*(kind==4.?.6:1.)*.8);
-  if(kind>8.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); float r=abs(vU.y), n3=texture2D(uGrime,wp.xy/1.9).b;
+  // 空き地: 土の出た所・わだち・雑草（tools/web_lots.py の地図）。雑草の葉は green.js が生やす
+  if(kind>10.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); vec2 t=(wp.xy-uTopBox.xy)/uTopBox.zw; float gk=texture2D(uGrs,t).r, tn=texture2D(uTurf,t).g*2.-1., n3=.5*(texture2D(uGrime,wp.xy/3.1).b+texture2D(uGrime,mat2(.8,.6,-.6,.8)*wp.xy/4.7+.4).b), n5=texture2D(uGrime,mat2(.6,-.8,.8,.6)*wp.xy/11.3+.7).b, n4=mix(texture2D(uGrime,mat2(.96,.28,-.28,.96)*wp.xy/.83).b,texture2D(uGrime,mat2(.6,.8,-.8,.6)*wp.xy/1.27+.2).b,smoothstep(.35,.65,n5)), nr=smoothstep(26.,5.,dist);
+    { gB=mix(a.rgb,gB,mix(.25,.75,nr)); } gB*=.80*(1.+tn*.75)*(.70+.60*n5)*(.84+.32*n3)*mix(1.,.60+.80*n4,nr*.6); gB=mix(gB,vec3(.150,.116,.078)*(.72+.56*n3),smoothstep(.22,.72,so+(g1.b-.5)*.40+(n3-.5)*.25)*.72); float m_=smoothstep(.26,.62,gk+(n3-.5)*.42+(n4-.5)*.18*nr); gB=mix(gB,L_*mix(.72,1.,smoothstep(5.,24.,dist)),m_*.82); gR=mix(gR,.96,m_); }
+  else if(kind>8.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); float r=abs(vU.y), n3=texture2D(uGrime,wp.xy/1.9).b;
     if(kind<9.5){ float am=.04+(g1.b-.5)*.10+(g2.b-.5)*.10+.36*smoothstep(.50,.86,r+(g1.b-.5)*.55), fr=clamp(max(fw.x/.93,fw.y/.30)*2.2-.35,0.,1.); float m_=mix(smoothstep(-.012,.02,am+(n3-.5)*.17-eD),clamp(am*5.,0.,1.)*.75,fr); gB=mix(gB,L_*mix(.72,1.,smoothstep(5.,24.,dist))*mix(1.,lawnTex(wp,N0),.55*smoothstep(60.,6.,dist)),m_); gR=mix(gR,.95,m_); gN=normalize(mix(gN,N0,m_*.7)); }
     else gB=mix(L_,vec3(.153,.174,.110)*(.80+.40*n3),smoothstep(.64,.28,r+(g1.b-.5)*.45+(n3-.5)*.30)); }
   gGr=kind==4.||kind==10.?1.:0.;
