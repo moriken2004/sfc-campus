@@ -8,6 +8,10 @@
 
 ![池の南から見た構内](og.jpg)
 
+**紹介映像（46 秒・音が出る）**
+
+[![紹介映像を見る](img/cm.jpg)](https://moriken2004.github.io/sfc-campus/cm.mp4)
+
 | | |
 |---|---|
 | ![崩れる建物](img/1.jpg) | ![光線](img/2.jpg) |
