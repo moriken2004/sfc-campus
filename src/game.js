@@ -1,4 +1,5 @@
 // 地図を歩く・飛ぶ・壊す: 操作とカメラ、季節と天気と時刻、1 コマの流れ（順番は docs/FX_WEB.md）
+import { Ground } from './ground.js';
 import * as T from '../lib/three.module.min.js';
 import { lean } from './lean.js';
 import { loadMap } from './map.js';
@@ -51,6 +52,7 @@ let av = doll, loading = false, nth = 0, who; try { who = localStorage.sfcWho; }
   old.visible = false; av = window.avatar = a; if (old !== doll) setTimeout(() => old.dispose(), 900); } catch (e) { console.info('人形のまま動かす: ' + e.message); } if (n === nth) loading = false; };
 
 // ── 操作
+const under = window.under = new Ground(map, S);      // 飛んでいるとき、地面の下へもぐらせない
 const fly = () => { P.fly = !P.fly; P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
 addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep = keys[e.code]; keys[e.code] = 1; if (rep) return; if (e.code === 'KeyF') fly();
   if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'Space') e.preventDefault(); hot(e.code); }); addEventListener('keyup', e => { keys[e.code] = 0; });
@@ -85,7 +87,7 @@ export function step(dt) {
   const f = ((keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + pv[1]) * go, s = ((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + pv[0]) * go, run = keys.ShiftLeft || keys.ShiftRight || Math.hypot(...pv) > .92,
     c = Math.cos(P.yaw), n = Math.sin(P.yaw), l = Math.max(1, Math.hypot(f, s)); let wx = (c * f + n * s) / l, wy = (n * f - c * s) / l;
   if (P.fly) { const k = (run ? 42 : 14) * dt, u = Math.sin(P.pitch) * f; P.p.x += wx * k * Math.cos(P.pitch); P.p.y += wy * k * Math.cos(P.pitch); P.p.z += (u + (keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0)) * k;
-    return; }
+    under.keep(P.p); return; }
   const sp = run ? 6.4 : 2.6, a = go ? P.on ? 14 : 3 : P.on ? 4.5 : .15; P.v.x += (wx * sp - P.v.x) * Math.min(1, a * dt); P.v.y += (wy * sp - P.v.y) * Math.min(1, a * dt); P.v.z -= (go ? 12.5 : 9.8) * dt;
     if (keys.Space && P.on && go) { P.v.z = 5.0; P.on = false; }
   const sub = Math.max(1, Math.ceil(P.v.length() * dt / .12)), h = dt / sub, C = map.col; for (let i = 0; i < sub; i++) {
@@ -198,8 +200,15 @@ $('#c').addEventListener('webglcontextlost', () => { if (quality === 'low' && !d
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
 const feet = window.feet = new Steps(map, S);      // 足音
 const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); feet.update(P.down ? s : dt, P, av === doll ? null : av, cam);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
+// 手前の描く限り(near)を、まわりの空き具合で 3 段に切り替える。12 cm のまま遠くを見ると、奥行きの細かさが足りず、ほとんど重なった 2 枚の面（壁と窓の裏など）が 1 コマごとに入れ替わってちらつく
+// 少しずつ変えると、変えること自体でちらつくので、段にする。撮影の道具からは window.nearLock で止められる
+const NEAR = [.12, .3, 1], nTri = new T.Triangle(), nP = new T.Vector3(), nAt = new T.Vector3(1e9, 0, 0); let nLv = 0;
+const nearFit = () => {
+  const p = cam.position; if (window.nearLock) return; if (nAt.distanceToSquared(p) > 1e-6) { nAt.copy(p); const r = 4, C = map.col, F = C.F; let m = r; C.near(p.x - r, p.y - r, p.x + r, p.y + r, i => { const o = i * 9; if (F[o] > 9e6 || Math.min(F[o + 2], F[o + 5], F[o + 8]) > p.z + m || Math.max(F[o + 2], F[o + 5], F[o + 8]) < p.z - m) return; nTri.a.fromArray(F, o); nTri.b.fromArray(F, o + 3); nTri.c.fromArray(F, o + 6); m = Math.min(m, nTri.closestPointToPoint(p, nP).distanceTo(p)); });
+    if (P.third) m = Math.min(m, Math.max(0, Math.hypot(p.x - P.p.x, p.y - P.p.y, Math.max(0, p.z - P.p.z - 1.7, P.p.z - p.z)) - .5)); const w = m * .5; while (nLv && w < NEAR[nLv]) nLv--; while (nLv < 2 && w > NEAR[nLv + 1] * 1.3) nLv++; }
+  if (cam.near !== NEAR[nLv]) { cam.near = NEAR[nLv]; cam.updateProjectionMatrix(); } };
 // 閃光の間は、目の慣れの計測を休む
-const draw = (dt, s) => {/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
+const draw = (dt, s) => { nearFit();/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
   } else R.render(S, cam); if (!(post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
 // 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
@@ -212,5 +221,5 @@ const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.
 let warmT = 3; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at') || loading || $('#load') || (warmT -= real) > 0) return; ready().catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
 let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; draw(dt, sim(dt));
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
-window.sim1 = sim; window.draw1 = draw; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
+window.sim1 = sim; window.draw1 = draw; window.nearFit_ = nearFit; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
   if (!Q.has('shot') && !Q.has('doll') || Q.has('who')) body();
