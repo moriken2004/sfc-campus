@@ -3,7 +3,7 @@ import { Ground } from './ground.js';
 import * as T from '../lib/three.module.min.js';
 import { lean } from './lean.js';
 import { loadMap } from './map.js';
-import { Eye } from './eye.js'; import { Steps } from './steps.js'; import { CMP } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
+import { Eye } from './eye.js'; import { Steps } from './steps.js'; import { CMP, U } from './uber.js'; import { LOOKS, pick as kindOf, icon } from './avatar/looks.js';
 const $ = q => document.querySelector(q), $$ = q => document.querySelectorAll(q), Q = new URLSearchParams(location.search);
 const quality = Q.get('q') || (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)) ? 'low' : 'high');
 // 記憶の少ない電話: 小さい絵で開く。開いている間 4 秒ごとに時刻を書き、閉じるか隠れると消す。残っていれば、前は途中で落ちたということなので、次は 1 段軽くする（1: 絵と影を小さく、2: 画面も粗く）
@@ -54,13 +54,13 @@ let av = doll, loading = false, nth = 0, who; try { who = localStorage.sfcWho; }
 // ── 操作
 const under = window.under = new Ground(map, S);      // 飛んでいるとき、地面の下へもぐらせない
 const fly = () => { P.fly = !P.fly; P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
-addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep = keys[e.code]; keys[e.code] = 1; if (rep) return; if (e.code === 'KeyF') fly();
+addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep = keys[e.code]; keys[e.code] = 1; if (rep) return; if (e.code === 'KeyF' && !ride?.on) fly(); rideKey(e.code);
   if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'Space') e.preventDefault(); hot(e.code); }); addEventListener('keyup', e => { keys[e.code] = 0; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 const cv = R.domElement; let drag = 0, tap = null, nolock = !cv.requestPointerLock; const turn = (dx, dy) => { P.yaw -= dx * .0024; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * .0024));
   }, ndc = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
 cv.addEventListener('pointerdown', e => {
-  const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); return; }                                     // 視点をつかんでいる間のクリックで発動
+  const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); else if (e.button === 2 && ride?.arms) ride.gun = true; return; }                                     // 視点をつかんでいる間のクリックで発動
   // 指では、たたいた所へ。マウスも、演出を選んであれば、押した所へ発動し、引くと見回す（選んでいなければ、視点をつかむ）。光線は押さえたまま動かすとなぞる
   const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
     if (kind === 'beam') setTimeout(() => { if (tap === q) { tap = null; press(...ndc(e)); } }, 200); }
@@ -72,12 +72,20 @@ cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== cv) release(); side(); });
 cv.addEventListener('pointermove', e => { let dx = 0, dy = 0; if (document.pointerLockElement === cv) { dx = e.movementX; dy = e.movementY; } else if (drag === e.pointerId) { dx = e.clientX - cv._x;
   dy = e.clientY - cv._y; cv._x = e.clientX; cv._y = e.clientY; if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 9) tap = null; if (hold) { hold.at = ndc(e); return; } } turn(dx, dy); });
+addEventListener('pointerup', e => { if (e.button === 2 && ride) ride.gun = false; }); addEventListener('contextmenu', e => { if (ride?.arms) e.preventDefault(); }); addEventListener('keyup', e => { if (e.code === 'KeyG' && ride) ride.gun = false; });
+// ── 乗り物（ride/）。選んだときに初めて読みこむ
+let ride = null, rideGet = null; const rideReady = () => rideGet ||= import('./ride/index.js').then(({ Ride }) => ride = window.ride = new Ride({ R, S, map, cam, P, keys, quality, view, under, post, pad: () => pv, getShow: () => show, getReady: ready, surf: (x, y, z) => { const q = feet.under(x, y, z); return U.uSnow.value > .3 && q[0] !== 'metal' && feet.sky(x, y, z) ? ['snow', q[1]] : q; }, knock: (d, p) => av.knock?.(d, p), onchange: rideUI })).catch(e => { rideGet = null; throw e; });
+const rideUI = () => { const on = !!ride?.on, s = on ? ride.sp : null, B = document.body.classList; B.toggle('ride', on); B.toggle('arms', on && !!s.arms); B.toggle('air', on && !!s.air); $('#jump').textContent = on ? s.air ? '上へ' : s.walk ? '跳ぶ' : '止める' : P.fly ? '上へ' : '跳ぶ'; $('#fly').setAttribute('aria-pressed', P.fly); $('#view').style.visibility = P.fly && !on ? 'hidden' : ''; $$('[data-ride]').forEach(b => b.setAttribute('aria-pressed', on && b.dataset.ride === ride.k)); nvSet(ride?.nv || 0); side(); };
+const nvSet = v => { if (ride) ride.nv = v; if (post) post.nv = v; B_.toggle('nv', v > 0); B_.toggle('nv2', v > 1); $('#nv').setAttribute('aria-pressed', v > 0); }, B_ = document.body.classList;
+const mount = async k => { bar.classList.add('wait'); try { await rideReady(); if (ride.on && ride.k === k) ride.off(); else if (ride.k === k && ride.near()) ride.toggle(); else await ride.get(k); if (ride.on) cars(false); } catch (e) { console.error(e); } finally { bar.classList.remove('wait'); } };
+const rideKey = c => { if (!ride) return; if (c === 'KeyE') ride.toggle(); if (!ride.on) return; if (c === 'KeyH') ride.horn(); if (ride.arms) { if (c === 'KeyN') nvSet((ride.nv + 1) % 3); if (c === 'KeyG') ride.gun = true; } };
 const pad = $('#pad'); let pv = [0, 0];
   if (pad) { const mv = e => { const b = pad.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 2 - 1, y = (e.clientY - b.top) / b.height * 2 - 1, l = Math.max(1, Math.hypot(x, y));
   pv = [x / l, -y / l]; pad.firstElementChild.style.transform = `translate(${pv[0] * 34}px,${-pv[1] * 34}px)`; }; pad.addEventListener('pointerdown', e => { pad.setPointerCapture(e.pointerId); mv(e); });
   pad.addEventListener('pointermove', e => { if (pad.hasPointerCapture(e.pointerId)) mv(e); }); pad.addEventListener('pointerup', () => { pv = [0, 0]; pad.firstElementChild.style.transform = ''; });
   // 飛んでいる間の「上へ」は、押している間だけ上がる
-  const J = $('#jump'), up = () => { keys.Space = 0; }; J.addEventListener('pointerdown', () => { keys.Space = 1; if (!P.fly) setTimeout(up, 120); }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) J.addEventListener(k, () => P.fly && up());
+  const J = $('#jump'), up = () => { keys.Space = 0; }; J.addEventListener('pointerdown', () => { keys.Space = 1; if (!P.fly && !ride?.on) setTimeout(up, 120); }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) J.addEventListener(k, () => (P.fly || ride?.on) && up());
+  const held = (q, a, b) => { const e = $(q); e.addEventListener('pointerdown', a); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) e.addEventListener(k, b); }; held('#down', () => { keys.KeyC = 1; }, () => { keys.KeyC = 0; }); held('#gun', () => { if (ride) ride.gun = true; }, () => { if (ride) ride.gun = false; }); $('#gun2').addEventListener('pointerdown', () => ride?.fire()); $('#nv').addEventListener('click', () => nvSet((ride.nv + 1) % 3)); $('#exit').addEventListener('click', () => ride?.toggle()); $('#horn').addEventListener('pointerdown', () => ride?.horn());
   $('#fly').addEventListener('click', () => fly()); $('#view').addEventListener('click', () => { P.third = !P.third; }); }
 
 // ── 人の動き
@@ -145,7 +153,7 @@ const aim = (x = 0, y = 0, leaf = false) => { const o = cam.position, d = x || y
   h = leaf && crown(o, d, g ? g.t : 900) || g;
   return { o: o.toArray(), d: d.toArray(), t: h ? h.t : 0, n: h ? h.n : [0, 0, 1], i: h ? h.i : -1, tree: !!h?.tree, sky: !h, p: o.clone().addScaledVector(d, h ? h.t : 90).toArray() }; };
 let early = 0;      // 用意ができる前のタップの数。撃つのは最後の 1 回だけ
-const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) return; show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold, z = show ? 0 : ++early;
+const LEAF = /^(blast|shell|fire)$/, press = async (x, y) => { if (!kind) { if (ride?.arms) ride.fire(); return; } show?.sound?.wake?.(); const k = kind, h = aim(x, y, LEAF.test(k)); if (k === 'beam') hold = { at: [x, y] }; const q = hold, z = show ? 0 : ++early;
   await ready(); if (z && z !== early) return; boom = 7000; show.sound?.wake?.(); if (k === 'beam') { if (hold !== q) return; q.run = await show.fire(k, h, { mode }); if (hold !== q) q.run?.stop?.(); } else await show.fire(k, h, { mode });
   }, release = () => { if (hold) { hold.run?.stop?.(); hold = null; } };
 const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; else if (k === kind && kind === 'collapse') mode = { implode: 'topple', topple: 'quake', quake: 'implode' }[mode]; else kind = k === kind ? '' : k;
@@ -153,7 +161,7 @@ const pick = (k, m) => { if ($('#kind').hidden) open(true); if (m) mode = m; els
 const side = () => { $$('[data-fx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.fx === kind)); $$('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('#mode').hidden = kind !== 'collapse'; $('#side').hidden = !kind && !show?.any; $('#dot').hidden = !kind || document.pointerLockElement !== cv; cv.style.cursor = kind ? 'crosshair' : '';
   $$('[data-s]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === (show ? show.speed : 1))); $('#snd').classList.toggle('off', !!show?.sound?.mute);
-  $('#keys').textContent = kind ? 'クリック 発動　ドラッグ 見回す　Q 遅く　P 止める　T もう一度　R 戻す' : 'WASD 移動　Shift 走る　Space 跳ぶ　V 視点　F 飛ぶ　1–8 壊す'; };
+  $('#keys').textContent = ride?.on && !kind ? ride.sp.air ? 'WASD 移動　Space 上へ　C 下へ　Shift 速く　クリック ロケット　右クリック 機関砲　N 暗視　V 視点　E 降りる' : ride.sp.walk ? 'WASD 移動　Shift 走る　Space 跳ぶ・噴射　クリック 電磁砲　右クリック 機関砲　N 暗視　V 視点　E 降りる' : ride.sp.arms ? 'WASD 移動　Space 止まる　クリック 主砲　右クリック 機銃　N 暗視　V 視点　E 降りる' : 'WASD 移動　Space ブレーキ　Shift 速く　H 鳴らす　V 視点　E 降りる' : kind ? 'クリック 発動　ドラッグ 見回す　Q 遅く　P 止める　T もう一度　R 戻す' : 'WASD 移動　Shift 走る　Space 跳ぶ　V 視点　F 飛ぶ　1–8 壊す'; };
 const speed = v => ready().then(s => { s.speed = v; side(); }).catch(() => { }), KS = [1, .5, .25, .1]; let last = 1;
 const hot = c => { const m = /^(?:Digit|Numpad)([1-8])$/.exec(c); if (m) pick($$('[data-fx]')[m[1] - 1].dataset.fx); if (!show) return; if (c === 'KeyQ') speed(KS[(KS.indexOf(show.speed) + 1) % 4]);
   if (c === 'KeyP') { if (show.speed) last = show.speed; speed(show.speed ? 0 : last); } if (c === 'KeyT') show.again(); if (c === 'KeyR') show.reset(); if (c === 'KeyM') $('#snd').click(); };
@@ -181,7 +189,8 @@ async function apply() { await map.set(st); people(); $$('[data-k]').forEach(b =
 $$('[data-k]').forEach(b => b.addEventListener('click', () => { st[b.dataset.k] = b.dataset.v; if (st.season === 'summer' && st.weather === 'snow') st.weather = 'clear'; apply(); b.blur(); }));
   $('#hour').addEventListener('input', e => { st.hour = +e.target.value; clearTimeout(window._h); window._h = setTimeout(apply, 60); });
 // 演出の板は、始めは畳んでおく
-const open = v => { $('#kind').hidden = $('#shut').hidden = !v; $('#open').hidden = v; $('#open').setAttribute('aria-expanded', v); if (!v && kind) { kind = ''; side(); } }; $('#open').addEventListener('click', () => open(true)); $('#shut').addEventListener('click', () => open(false)); if (Q.has('fx') || Q.has('shot')) open(true);
+const cars = v => { $('#cars').hidden = !v; $('#shut').hidden = !v; $('#open').hidden = $('#ropen').hidden = v; if (v) rideReady().catch(() => { }); }; $('#ropen').addEventListener('click', () => cars(true)); $$('[data-ride]').forEach(b => b.addEventListener('click', () => { b.blur(); mount(b.dataset.ride); }));
+const open = v => { $('#cars').hidden = true; $('#kind').hidden = $('#shut').hidden = !v; $('#open').hidden = $('#ropen').hidden = v; $('#open').setAttribute('aria-expanded', v); if (!v && kind) { kind = ''; side(); } }; $('#open').addEventListener('click', () => open(true)); $('#shut').addEventListener('click', () => open(false)); if (Q.has('fx') || Q.has('shot')) open(true);
 await apply(); side();
 // 始めの画面: 読み終わったら「はじめる」を出す
 { const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); } }
@@ -199,17 +208,20 @@ const eyeA = window.eyeA = new Eye(R, { fast: Q.has('shot') });
 $('#c').addEventListener('webglcontextlost', () => { if (quality === 'low' && !document.hidden) try { localStorage.sfcLite = Math.min(2, lite + 1) + ',' + Date.now(); } catch { } });
 $('#c').addEventListener('webglcontextrestored', () => location.reload());      // 空からの環境光と遠くの木は、GPU の中にしか無いので、戻っても消えたまま
 const feet = window.feet = new Steps(map, S);      // 足音
-const sim = dt => { const s = show ? show.tick(dt) : dt; step(P.down ? s : dt); look(P.down ? s : dt); if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); feet.update(P.down ? s : dt, P, av === doll ? null : av, cam);/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
+// 乗っている人の体と、画面の数字・照準
+const PR_ = { p: P.p, v: new T.Vector3(), yaw: 0, pitch: 0, on: true, fly: false, down: 0, third: true, r: .32, h: 1.72 }, body_ = dt => { const see = !!ride.sp.seat && !loading && av !== doll && P.third; av.visible = see; if (see) { PR_.yaw = ride.yaw; PR_.seat = ride.rider(av); av.update(dt, PR_, cam); } };
+const hv = new T.Vector3(); let hudT = 0; const hud = () => { if (!ride?.on) return; if (ride.arms) { const a = ride.sight(), g = $('#pip'); hv.set(...a.p).project(cam); const ok = hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2; g.style.opacity = ok ? 1 : 0; if (ok) g.style.transform = `translate(${(hv.x * .5 + .5) * innerWidth}px,${(.5 - hv.y * .5) * innerHeight}px)`; $('#cool').style.transform = `scaleX(${1 - Math.min(1, ride.cool / (ride.k === 'tank' ? 3.4 : .7))})`; } if ((hudT = (hudT + 1) % 6)) return; $('#kmh').textContent = Math.round(Math.hypot(ride.v.x, ride.v.y) * 3.6); $('#alt').textContent = ride.sp.air ? Math.max(0, Math.round(ride.agl)) + ' m' : ''; };
+const sim = dt => { const s = show ? show.tick(dt) : dt; if (ride?.on) { ride.step(dt); if (ride.on) { ride.look(dt); body_(dt); } else look(dt); } else { step(P.down ? s : dt); ride?.block(); look(P.down ? s : dt); } if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); if (!ride?.on) feet.update(P.down ? s : dt, P, av === doll ? null : av, cam); hud();/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 手前の描く限り(near)を、まわりの空き具合で 3 段に切り替える。12 cm のまま遠くを見ると、奥行きの細かさが足りず、ほとんど重なった 2 枚の面（壁と窓の裏など）が 1 コマごとに入れ替わってちらつく
 // 少しずつ変えると、変えること自体でちらつくので、段にする。撮影の道具からは window.nearLock で止められる
 const NEAR = [.12, .3, 1], nTri = new T.Triangle(), nP = new T.Vector3(), nAt = new T.Vector3(1e9, 0, 0); let nLv = 0;
 const nearFit = () => {
   const p = cam.position; if (window.nearLock) return; if (nAt.distanceToSquared(p) > 1e-6) { nAt.copy(p); const r = 4, C = map.col, F = C.F; let m = r; C.near(p.x - r, p.y - r, p.x + r, p.y + r, i => { const o = i * 9; if (F[o] > 9e6 || Math.min(F[o + 2], F[o + 5], F[o + 8]) > p.z + m || Math.max(F[o + 2], F[o + 5], F[o + 8]) < p.z - m) return; nTri.a.fromArray(F, o); nTri.b.fromArray(F, o + 3); nTri.c.fromArray(F, o + 6); m = Math.min(m, nTri.closestPointToPoint(p, nP).distanceTo(p)); });
-    if (P.third) m = Math.min(m, Math.max(0, Math.hypot(p.x - P.p.x, p.y - P.p.y, Math.max(0, p.z - P.p.z - 1.7, P.p.z - p.z)) - .5)); const w = m * .5; while (nLv && w < NEAR[nLv]) nLv--; while (nLv < 2 && w > NEAR[nLv + 1] * 1.3) nLv++; }
+    if (ride?.on && !P.third) m = Math.min(m, .3); else if (P.third) m = Math.min(m, Math.max(0, Math.hypot(p.x - P.p.x, p.y - P.p.y, Math.max(0, p.z - P.p.z - 1.7, P.p.z - p.z)) - .5)); const w = m * .5; while (nLv && w < NEAR[nLv]) nLv--; while (nLv < 2 && w > NEAR[nLv + 1] * 1.3) nLv++; }
   if (cam.near !== NEAR[nLv]) { cam.near = NEAR[nLv]; cam.updateProjectionMatrix(); } };
 // 閃光の間は、目の慣れの計測を休む
-const draw = (dt, s) => { nearFit();/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); eyeA.before(dt, map); if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
-  } else R.render(S, cam); if (!(post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
+const draw = (dt, s) => { nearFit();/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); ride?.shade?.draw(); eyeA.before(dt, map); if (post?.nv) post.nvG = map.sky?.night || st.hour < 6 || st.hour > 18 ? post.nv > 1 ? .12 : .13 : post.nv > 1 ? .5 : .9; if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
+  } else R.render(S, cam); if (!(post?.nv || post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
 // 間に合わないときだけ画面の細かさを落とす。落としても 1 割も速くならなければ（描く物の数で決まっている）、元に戻してしばらく触らない。落としたあとは、ときどき 1 段細かくしてみて、遅くならなければそのままにする
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
 const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 2500, paceWas = null, paceHold = 0, paceBack = 8000;

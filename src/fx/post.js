@@ -107,7 +107,19 @@ void main(){ vec2 u=vU; float z=uHas.x+uHas.z>.5||uGr.w>.002||uHk.x>.002||uSt>.0
  else if(a<.9995||mx(e)>3e-4){ vec3 l=undev(clamp(x,0.,1.)); o=dv(l*a+e)+(x-dv(l))*a; }      // 何も重ならない画素は、描いたままの値を出す。重なる画素も、逆算の誤差を差し引く
  gl_FragColor=vec4(o,1.); }`;
 
+// 暗視: 1 = 光を増やす筒（緑）、2 = 熱の画（白いほど熱い）。描き終えた画面を、もう 1 度通す
+const F_NV = `uniform sampler2D t,z; uniform vec2 px; uniform float T,k,G,X; uniform vec4 n; varying vec2 vU;
+float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// t は露出を掛ける前の明るさ。G = 露出 × 暗い所を強める倍率、X = 露出
+vec3 s(vec2 o){ return pow(1.-exp(-max(texture2D(t,vU+o*px).rgb,0.)*G),vec3(1./2.2)); } float L(vec3 c){ return dot(c,vec3(.36,.52,.12)); }
+void main(){ float a=px.y/px.x; vec2 c=(vU-.5)*vec2(a,1.); float r=length(c), f=floor(T*24.); vec2 g=floor(gl_FragCoord.xy/max(1.,.0016/px.y)); float n1=h(g+f*17.13), n2=h(g*.5+f*7.7); vec3 o;
+ if(k<1.5){ float l=0.,b=0.; l=L(s(vec2(0.)))*.4+(L(s(vec2(1.2,0.)))+L(s(vec2(-1.2,0.)))+L(s(vec2(0.,1.2)))+L(s(vec2(0.,-1.2))))*.15; for(int i=0;i<10;i++){ float q=float(i)*2.399; vec2 d=vec2(cos(q),sin(q))*sqrt(float(i)+.5)*.0065/px.y; b+=max(0.,L(s(d))-.90)*1.5; }
+  l=pow(l,.82)*1.05+b*.13; l+=(n1-.5)*(.05+.20*exp(-l*4.5))+step(.9985,n2)*.30*exp(-l*3.); l*=.94+.06*sin(gl_FragCoord.y*3.14159/max(1.,.0022/px.y)); l=max(l,0.)*mix(1.,.55,smoothstep(.25,.62,r)); o=mix(vec3(.004,.035,.012),vec3(.24,.98,.34),clamp(l,0.,1.))+vec3(.55,.1,.45)*smoothstep(.75,1.25,l); }
+ else { vec3 p=s(vec2(0.)); float e=L(p)*5.-L(s(vec2(1.5,0.)))-L(s(vec2(-1.5,0.)))-L(s(vec2(0.,1.5)))-L(s(vec2(0.,-1.5)))-L(p), d=texture2D(z,vU).r, w=n.x*n.y/(n.y-d*(n.y-n.x)), sky=smoothstep(n.y*.30,n.y*.42,w); float m=max(p.r,max(p.g,p.b)), grn=smoothstep(.0,.16,(p.g-max(p.r,p.b))/max(m,.02)), hot=smoothstep(.10,.42,(p.r-p.b)/max(m,.02))*smoothstep(.12,.6,texture2D(t,vU).r*X)*smoothstep(1.02,1.35,p.r/max(p.g,.01));
+  float l=mix(.30+.30*pow(L(p),.6),.44+.12*pow(L(p),.6),grn)+e*.55; l=mix(l,.24,smoothstep(150.,900.,w)*.7); l=mix(l,.05+.06*vU.y,sky); l=mix(l,1.,hot*(1.-sky*.3)); l+=(n1-.5)*.045+(h(vec2(floor(gl_FragCoord.y/max(1.,.0022/px.y)),f))-.5)*.018; o=vec3(clamp(l,0.,1.))*mix(1.,.8,smoothstep(.4,.9,r)); }
+ gl_FragColor=vec4(o,1.); }`;
 export class Post {
+  nv = 0;      // 暗視の種類
   constructor(renderer, { quality = 'high' } = {}) {
     this.r = renderer; this.low = quality === 'low'; this.on = true; this.fx = new T.Scene(); this.fine = new T.Scene(); this.warp = new T.Scene();
     this.bloom = { k: .06, t: 8 }; this.flash = new T.Vector3(); this.flashAt = null; this.flashT = .07;
@@ -136,7 +148,7 @@ export class Post {
     this.B = []; for (let x = a, y = b, i = 0; i < (this.low ? 5 : 7) && Math.min(x, y) > 5; i++) { this.B.push(this.rt(x, y)); x = x + 1 >> 1; y = y + 1 >> 1; }
   }
   lay(k) { return this[k] ||= k === 'G' ? this.rt(this.w, this.h) : this.rt(this.H.width, this.H.height, { depthBuffer: true, depthTexture: this.zh }); }      // 使うときに初めて作る（F 煙、W ゆがみ、G 細かい粒）
-  free() { for (const k of ['S', 'H', 'F', 'W', 'G']) if (this[k]) { this[k].depthTexture?.dispose(); this[k].dispose(); this[k] = null; } this.B?.forEach(b => b.dispose()); this.B = null; }
+  free() { for (const k of ['S', 'H', 'F', 'W', 'G', 'N']) if (this[k]) { this[k].depthTexture?.dispose(); this[k].dispose(); this[k] = null; } this.B?.forEach(b => b.dispose()); this.B = null; }
   pass(m, t) { this.q.material = m; this.r.setRenderTarget(t); this.r.render(this.qs, this.qc); }
   busy(s) { return s.children.some(o => o.visible && (o.children.length > 0 || !o.geometry || ((o.geometry.instanceCount ?? 1) > 0 && (o.count ?? 1) > 0))); }
   out = null;      // 描き出す先。null = 画面。下ごしらえの試し描きは、ここに小さな描画面を入れて、画面には 1 度も描かない
@@ -148,10 +160,10 @@ export class Post {
     const q = Math.exp(-(fl.equals(f0) ? dt : Math.max(0, dt - 1 / 60)) / this.flashT), g = this.glare, k = g > 0 ? Math.max(0, (g + .12) * q - .12) / g : 0;
     f0.copy(fl.set(fl.x * k, fl.y * k ** 1.12, fl.z * k ** 1.3).multiplyScalar(.9999)); const fs = this.glare > 1e-3;      // 弱まるほど、少しだけ赤みが残る
     D.uExp.value = u.uX.value = X;
-    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs && !(this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002) && !this.force)) { R.setRenderTarget(this.out); R.render(scene, cam); R.setRenderTarget(null); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
+    if (!this.on || !cam.isPerspectiveCamera || (this.low && !fx && !fi && !wa && !fs && !(this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002) && !this.force && !this.nv)) { R.setRenderTarget(this.out); R.render(scene, cam); R.setRenderTarget(null); return; }      // 軽い画質では、重ねる物が無いコマは画面に直接描く（見え方は同じ）
     R.getDrawingBufferSize(this.sz); if (this.sz.x !== this.w || this.sz.y !== this.h || !this.S) this.alloc(this.sz.x, this.sz.y);
     const { S, H, B, m } = this, ar = R.info.autoReset, ac = R.autoClear, ca = R.getClearAlpha(), pix = 2 * Math.tan(cam.fov * Math.PI / 360) / cam.zoom; R.getClearColor(this.cc);
-    S.resolveDepthBuffer = fx || fi || wa || this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002; u.uCw.value.copy(cam.matrixWorld); this.heatK.y = pix / 2; R.setRenderTarget(S); R.render(scene, cam);      // 重ねる物が無いコマは、奥行きを読める形に落とす手間を省く
+    const end = this.out; if (this.nv) this.out = this.N ||= this.rt(this.w, this.h, { type: T.HalfFloatType }); S.resolveDepthBuffer = this.nv > 1 || fx || fi || wa || this.grade.w > .002 || this.heatK.x > .002 || this.soot.value > .002; u.uCw.value.copy(cam.matrixWorld); this.heatK.y = pix / 2; R.setRenderTarget(S); R.render(scene, cam);      // 重ねる物が無いコマは、奥行きを読める形に落とす手間を省く
     R.info.autoReset = false; R.autoClear = false;
     u.uNF.value.set(cam.near, cam.far, H.height / H.width, 0); u.tZ.value = S.depthTexture; u.tS.value = S.texture; u.tH.value = H.texture; u.uHas.value.set(+fx, +fi, +wa, +(this.bloom.k > 0));
     const layer = (k, s) => {
@@ -170,7 +182,7 @@ export class Post {
       const q = this.v3.copy(this.flashAt).applyMatrix4(cam.matrixWorldInverse), k = q.z < -.1; q.applyMatrix4(cam.projectionMatrix); u.uFlP.value.set(k ? q.x * .5 + .5 : 9, k ? q.y * .5 + .5 : 9, 1);      // 目の後ろの光は、ほとんどかぶらない
     } else u.uFlP.value.z = 0;
     if (this.grade.w > .002 && this.gradeAt) { const q = this.v3.copy(this.gradeAt).applyMatrix4(cam.matrixWorldInverse), k = q.z < -.1; q.applyMatrix4(cam.projectionMatrix); u.uGrP.value.set(k ? q.x * .5 + .5 : .5, k ? q.y * .5 + .5 : .5, k ? 1 : .35); }
-    u.uFlash.value.copy(fl); this.pass(m.last, this.out); if (this.out) R.setRenderTarget(null); R.autoClear = ac; R.info.autoReset = ar;
+    u.uFlash.value.copy(fl); this.pass(m.last, this.out); if (this.nv) { this.out = end; const q = m.nv ||= new T.ShaderMaterial({ vertexShader: QV, fragmentShader: F_NV, uniforms: { t: V(null), z: V(null), px: V(new T.Vector2()), T: V(0), k: V(1), G: V(1), X: V(1), n: V(new T.Vector4()) }, depthTest: false, depthWrite: false, toneMapped: false, blending: T.NoBlending }), n = q.uniforms; n.t.value = this.N.texture; n.z.value = S.depthTexture; n.px.value.set(1 / this.w, 1 / this.h); n.T.value = performance.now() / 1000 % 500; n.k.value = this.nv; n.G.value = X * (this.nvG || 1) * (this.nvK || 1); n.X.value = X; n.n.value.set(cam.near, cam.far, 0, 0); this.pass(q, end); } if (this.out) R.setRenderTarget(null); R.autoClear = ac; R.info.autoReset = ar;
   }
   get glare() { return Math.max(this.flash.x, this.flash.y, this.flash.z); }      // いまの閃光の強さ（目の慣れの計測を休むかどうかに使う）
   dispose() { this.free(); for (const k in this.m) this.m[k].dispose(); this.u.uInv.value.dispose(); this.q.geometry.dispose(); }

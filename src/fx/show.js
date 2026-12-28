@@ -397,7 +397,7 @@ export class Show {
   // 砲弾: 画面の外から飛び込み、壁に小さい穴をあけ、奥の部屋で破裂する
   shell_(h, X) {
     const n = h.tree || h.sky ? [0, 0, 1] : h.n, wall = !h.sky && !h.tree && Math.abs(n[2]) < .6, p = h.p, e = this.eye(), f = unit(sub(p, e)), rt = unit(cross(f, [0, 0, 1])),
-      S = mad(mad(mad(e, f, -14), rt, 5), [0, 0, 1], 1.6), D = dist(S, p), d = unit(sub(p, S)), T_ = cl(D / 330, .16, .55);
+      S = h.from || mad(mad(mad(e, f, -14), rt, 5), [0, 0, 1], 1.6), D = dist(S, p), d = unit(sub(p, S)), T_ = h.from ? cl(D / 900, .03, .5) : cl(D / 330, .16, .55);
     this.pq.push(() => {
       if (wall) this.job(() => this.do('rooms', 'ensure', { p, n, r: 7 })); this.sound.whoosh({ p: mad(e, rt, 2), kind: 'shell', power: 1 });
         const ry = this.streak?.ray({ a: S, b: S, r: .10, kind: 'shell', k: 1.1, taper: .25 }), L = this.light({ p: S, c: [1, .7, .4], i: .5, r: 26, b: 1, t: 1e6, fade: 0 }); let done = 0;
