@@ -310,8 +310,23 @@ export class Glass {
   }
   // 音の知らせ。近い窓をまとめて、1/20 秒ごとに 1 回
   say(w, g, k) { const s = this.sy ||= { n: 0, p: null, t: this.t }; if (!s.p) { s.p = w.c; s.t = this.t; } s.n += g * (k === 3 ? 1 : .6); }
+  // 落ち着いた破片の足もとの床や、枠に残った破片を支えていた壁が、あとから無くなったら、落とし直す。毎コマ少しずつ順に見る
+  sag() {
+    const S = this.shards, B = this.crumbs, C = this.map.col, T_ = this.t, F = S.F, low = (x, y, z) => { const g = C.floor(x, y, z + .3, 90); return g ? g.z > z - .4 ? null : g.z : z - 80; };
+    // 止まった所から、落ちてきた続きとして動かす（始まりの時刻をずらし、落ち終わりを延ばす）
+    const again = (z0, vz, tl, zf) => (vz + Math.sqrt(max(0, vz * vz + 19.62 * (z0 - zf)))) / 9.81;
+    // ひと回りして何も落ちなければ、見る数を減らす
+    const M = (this.idle = (this.idle || 0) + 1) > 90 ? 24 : 160; for (let k = min(S.n, M); k--;) { const i = (this.si = ((this.si || 0) + 1) % S.n) * 16, tl = F[i + 7]; if (F[i + 15] > .5 || F[i + 3] >= REST || T_ < F[i + 3] + tl + .05) continue;
+      const e = 1.6 * (1 - exp(-tl / 1.6)), zf = low(F[i] + F[i + 4] * e, F[i + 1] + F[i + 5] * e, F[i + 2] + F[i + 6] * tl - 4.905 * tl * tl); if (zf === null) continue; this.idle = 0; const tn = again(F[i + 2], F[i + 6], tl, zf); F[i + 3] = T_ - tl; F[i + 7] = tn; this.end = max(this.end || 0, T_ - tl + tn); S.dt = true; }
+    const a = B.iA.array, b = B.iB.array, n = min(B.n, CR); for (let k = min(n, M); k--;) { const i = (this.ci = ((this.ci || 0) + 1) % n) * 4, tl = b[i + 3]; if (T_ < a[i + 3] + tl + .6) continue;
+      const e = .9 * (1 - exp(-tl / .9)), zf = low(a[i] + b[i] * e, a[i + 1] + b[i + 1] * e, a[i + 2] + b[i + 2] * tl - 4.905 * tl * tl); if (zf === null) continue; this.idle = 0; const tn = again(a[i + 2], b[i + 2], tl, zf); a[i + 3] = T_ - tl; b[i + 3] = tn; this.end = max(this.end || 0, T_ - tl + tn); B.dt = true; }
+    for (let k = min(this.W.length, 5); k--;) { const w = this.W[this.wi = ((this.wi || 0) + 1) % this.W.length]; if (w.st === 1 ? !w.fr : !w.rm?.length) continue; let ok = 0;
+      for (const [u, v] of [[0, 0], [.5, 0], [1, 0], [0, .5], [1, .5], [0, 1], [.5, 1], [1, 1]]) { const p = w.X(w.w * u, w.h * v); if (C.push({ x: p[0], y: p[1], z: p[2] }, .25, p[2] - .4, p[2] + .4)) { ok = 1; break; } }
+      if (ok) continue; this.idle = 0; if (w.st === 1) this.smash({ w, k: 3, dir: w.n, sp: 1, seed: k + round(w.c[0] * 9), imp: [.5, .5], all: true }); else this.drop(w, rng(k + round(w.c[0] * 9))); }
+    if (S.dt) S.flush(); if (B.dt) B.flush();
+  }
   update(dt) {
-    if (!this.shards) return; this.t += dt; const S = this.shards, t0 = performance.now(); S.u.uT.value = this.t; let k = 0;
+    if (!this.shards) return; this.t += dt; const D_ = this.map.col.dead?.size + this.shards.n + this.crumbs.n; if (D_ !== this.nd) { this.nd = D_; this.idle = 0; } if (dt > 0 && (this.shards.n || this.crumbs.n)) this.sag(); const S = this.shards, t0 = performance.now(); S.u.uT.value = this.t; let k = 0;
       while (this.Q.length && this.Q[0].t <= this.t) { const j = this.Q.shift(); if (!j.k) this.drop(j.w, rng(j.seed)); else if (j.w.st > 1 || j.k === 1 && j.w.st) continue; else this.smash(j);
         if (++k && performance.now() - t0 > 4) break; }
       if (k) { S.flush(); this.crumbs.flush(); for (const M of [this.keep, this.hole]) for (const q of M.values()) q.flush(); }

@@ -43,7 +43,7 @@ const CHIP = { // 形 [半分の寸法, 中心] の並び（大きさ 1 のと�
 };
 class Chips {
   constructor(map, cut, cap = 1500) {
-    this.map = map; this.K = Object.values(CHIP); const sum = this.K.reduce((s, k) => s + k.w, 0), am = cut.am || uber({ uv: new T.Vector3(0, 0, 1) });
+    this.map = map; this.K = Object.values(CHIP).map(k => ({ ...k })); const sum = this.K.reduce((s, k) => s + k.w, 0), am = cut.am || uber({ uv: new T.Vector3(0, 0, 1) });
       this.K.forEach((k, i) => { const { P, N, I } = chunk(i * 7 + 3, k.s), n = P.length / 3, g = new T.BufferGeometry(), mt = new Uint16Array(n * 2), uv = new Float32Array(n * 2), id = cut.mat(k.m);
       for (let v = 0; v < n; v++) { mt[v * 2] = id; const x = abs(N[v * 3]), y = abs(N[v * 3 + 1]); uv[v * 2] = (x > y ? P[v * 3 + 1] : P[v * 3]) * .5; uv[v * 2 + 1] = P[v * 3 + 2] * .5; }
       g.setAttribute('position', new T.BufferAttribute(new Float32Array(P), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(N), 3));

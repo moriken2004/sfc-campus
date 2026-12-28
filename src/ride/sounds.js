@@ -56,7 +56,7 @@ export class Voice {
   constructor(snd, k) { this.s = snd; this.k = k; this.L = []; this.t = 0; }
   buf(n) { const s = this.s, id = 'ride_' + n; return s.buf[id] ||= s.wrap(MAKE[n](s.c.sampleRate)); }
   // 続く音は、少しずつ作って足す（いっぺんに作ると画面が止まる）
-  update(s, p) { const c = this.s?.c; if (!c) return; const D = LAYER[this.k]; if (this.L.length < D.length && !(this.t++ % 3)) { const [n, g, r] = D[this.L.length]; const o = this.s.voice(this.buf(n), p, { g: 0, rate: 1, wet: .06, ref: 12, lop: true, lo: Math.random() }); this.L.push({ o, g, r }); }
+  update(s, p) { const c = this.s?.c; if (!c) return; const D = LAYER[this.k]; if (this.L.length < D.length && !(this.t++ % 3)) { const [n, g, r] = D[this.L.length]; const o = this.s.voice(this.buf(n), p, { g: 0, rate: 1, wet: .06, ref: 12, lop: true, lo: Math.random() }); o.keep = true; this.L.push({ o, g, r }); }
     for (const { o, g, r } of this.L) { o.p = p; o.g = g(s); o.rate = mx(.05, r(s)); o.s.playbackRate.setTargetAtTime(o.rate * this.s.slow(), c.currentTime, .05); this.s.set(o, this.s.dist(p), .05); } }
   once(n, p, o = {}) { if (this.s?.c) return this.s.voice(this.buf(n), p, { g: .6, ref: 14, wet: .3, top: true, ...o }); }
   stop() { const c = this.s?.c; for (const { o } of this.L) { o.v.gain.cancelScheduledValues(c.currentTime); o.v.gain.setTargetAtTime(0, c.currentTime, .15); o.s.stop(c.currentTime + .9); } this.L = []; }

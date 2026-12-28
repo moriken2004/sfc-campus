@@ -315,7 +315,7 @@ export class Sound {
   meteor({ p }) { return this.hold('roar', p, { g: 1.3, ref: 60, wet: .3 }, .3); }
   groan({ p, power = 1 }) { return this.hold('groan', p, { g: .7 * power, ref: 25, wet: .4 }, .4); }
   // 鳴っている音を全部やめる
-  stop() { this.q.length = 0; this.hug = this.big = 0; if (!this.c) return; const h = this.c.currentTime; for (const o of this.live) { o.v.gain.cancelScheduledValues(h); o.v.gain.setTargetAtTime(0, h, .04);
-    try { o.s.stop(h + .3); } catch { } } this.live.length = 0; this.air.frequency.cancelScheduledValues(h); this.air.frequency.setTargetAtTime(20000, h, .05); this.side.gain.cancelScheduledValues(h);
+  stop() { this.q.length = 0; this.hug = this.big = 0; if (!this.c) return; const h = this.c.currentTime; for (const o of this.live) { if (o.keep) continue; /* 乗り物の続く音は残す */ o.v.gain.cancelScheduledValues(h); o.v.gain.setTargetAtTime(0, h, .04);
+    try { o.s.stop(h + .3); } catch { } } this.live = this.live.filter(o => o.keep && !o.dead); this.air.frequency.cancelScheduledValues(h); this.air.frequency.setTargetAtTime(20000, h, .05); this.side.gain.cancelScheduledValues(h);
     this.side.gain.setTargetAtTime(1, h, .05); }
 }
