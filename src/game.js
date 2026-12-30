@@ -113,6 +113,7 @@ export function step(dt) {
     }
     if (!ok) { P.p.x = x0; P.p.y = y0; P.v.x *= .2; P.v.y *= .2; }
     let g = null; for (const [ox, oy] of [[0, 0], [.17, 0], [-.17, 0], [0, .17], [0, -.17]]) { const q = C.floor(P.p.x + ox, P.p.y + oy, z0 + .46, 4); if (q && (!g || q.z > g.z)) g = q; }
+      if (!g && rz?.on && !C.floor(P.p.x, P.p.y, z0 + .46, 200)) g = { z: rz.fl };      // 室内で、下に何も無い所（壁の中や、床の張られていない隅）では、その区画の床の高さで受け止める
       if (g && P.v.z <= .01 && P.p.z <= g.z + (P.on ? .34 : .02)) { P.p.z += (g.z - P.p.z) * (P.p.z < g.z ? Math.min(1, h * 18 + .12) : 1); if (P.p.z < g.z - .5) P.p.z = g.z; P.v.z = 0; P.on = true;
       } else P.on = false;
   }
