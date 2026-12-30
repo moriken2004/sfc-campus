@@ -53,7 +53,9 @@ let av = doll, loading = false, nth = 0, who; try { who = localStorage.sfcWho; }
 
 // ── 操作
 const under = window.under = new Ground(map, S);      // 飛んでいるとき、地面の下へもぐらせない
-const fly = () => { P.fly = !P.fly; P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
+// 飛ぶ・歩くを切り替えても、目の高さを変えない（歩くときの P.p は足もと、飛ぶときは目の位置）。低い天井を頭が突き抜けないようにするため
+const foot = () => { const p = P.p, f = map.col.floor(p.x, p.y, p.z, 1.6), r = map.inRoom?.(p); p.z = f ? f.z + .01 : Math.max(p.z - 1.6, r?.fl ?? -1e9); };
+const fly = () => { P.fly = !P.fly; P.fly ? P.p.z += 1.6 : foot(); P.v.set(0, 0, 0); P.down = 0; keys.Space = 0; $('#fly').setAttribute('aria-pressed', P.fly); $('#jump').textContent = P.fly ? '上へ' : '跳ぶ'; $('#view').style.visibility = P.fly ? 'hidden' : ''; };
 addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep = keys[e.code]; keys[e.code] = 1; if (rep) return; if (e.code === 'KeyF' && !ride?.on) fly(); rideKey(e.code);
   if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'Space') e.preventDefault(); hot(e.code); }); addEventListener('keyup', e => { keys[e.code] = 0; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (ride) ride.gun = false; });
@@ -98,6 +100,7 @@ export function step(dt) {
     under.keep(P.p); return; }
   const sp = run ? 6.4 : 2.6, a = go ? P.on ? 14 : 3 : P.on ? 4.5 : .15; P.v.x += (wx * sp - P.v.x) * Math.min(1, a * dt); P.v.y += (wy * sp - P.v.y) * Math.min(1, a * dt); P.v.z -= (go ? 12.5 : 9.8) * dt;
     if (keys.Space && P.on && go) { P.v.z = 5.0; P.on = false; }
+  const rz = map.inRoom?.(P.p); if (rz && !rz.on && !map.col.floor(P.p.x, P.p.y, P.p.z + .46, 5)) { P.v.set(0, 0, 0); P.air = 0; return; }      // 室内の床がまだ置かれていない間は、落とさずに待つ
   const sub = Math.max(1, Math.ceil(P.v.length() * dt / .12)), h = dt / sub, C = map.col; for (let i = 0; i < sub; i++) {
     const x0 = P.p.x, y0 = P.p.y, z0 = P.p.z + P.v.z * h; let ok = false;
     for (const w of [P.r, .2, .08]) {                       // 狭いくぼみで両側から押されて壁の向こうへ出そうなときは、体を細くしてやり直す
@@ -194,7 +197,7 @@ const open = v => { $('#cars').hidden = true; $('#kind').hidden = $('#shut').hid
 await apply(); side();
 // 始めの画面: 読み終わったら「はじめる」を出す
 { const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); } }
-  Object.assign(window, { apply, st, step, look, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: ready });
+  Object.assign(window, { apply, st, step, look, foot, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: ready });
 if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').map(Number)); P.fly = true; P.p.set(...e); const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; P.yaw = Math.atan2(d[1], d[0]);
   P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
 /*カモ*/

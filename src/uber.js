@@ -13,7 +13,7 @@ Object.assign(U, { uSunD: { value: new T.Vector3(0, 0, 1) }, uSunC: { value: new
 const many = (n, f) => Array.from({ length: n }, f);
 Object.assign(U, { uFlN: { value: 0 }, uFlP: { value: many(6, () => new T.Vector4(0, 0, -999, 1)) }, uFlC: { value: many(6, () => new T.Vector4(0, 0, 0, 1)) }, uBnN: { value: 0 }, uBnP: { value: many(24, () => new T.Vector4(0, 0, -999, 1)) }, uBnK: { value: many(24, () => 0) }, uSmS: { value: null }, uSmM: { value: new T.Matrix4() }, uSmOn: { value: 0 }, uPc: { value: null } });
 // 棟の中の部屋（fx/room.js）。C = 穴の中心と半径、A = 奥への向き・下と上の高さ、B = 幅の両端・奥行き・窓から入る光（負なら本物の室内 = 広い 1 部屋）、L = 灯りの色・天井までの高さ（負なら間仕切りの無い部屋）、Lo・Hi = 部屋ぜんぶを囲む箱
-Object.assign(U, { uRmN: { value: 0 }, uRmLo: { value: new T.Vector3() }, uRmHi: { value: new T.Vector3() }, uRmC: { value: many(8, () => new T.Vector4()) }, uRmA: { value: many(8, () => new T.Vector4()) }, uRmB: { value: many(8, () => new T.Vector4()) }, uRmL: { value: many(8, () => new T.Vector4()) } });
+Object.assign(U, { uVoN: { value: 0 }, uVoA: { value: many(16, () => new T.Vector4()) }, uVoB: { value: many(16, () => new T.Vector4()) }, uRmN: { value: 0 }, uRmLo: { value: new T.Vector3() }, uRmHi: { value: new T.Vector3() }, uRmC: { value: many(12, () => new T.Vector4()) }, uRmA: { value: many(12, () => new T.Vector4()) }, uRmB: { value: many(12, () => new T.Vector4()) }, uRmL: { value: many(12, () => new T.Vector4()) } });
 // 歩く人の影: 棒の数、体のまん中、太陽の向き、それに直角な 2 つの軸、棒の両端（平面の上）と太さ
 Object.assign(U, { uBoN: { value: 0 }, uBoC: { value: new T.Vector3() }, uBoD: { value: new T.Vector3(0, 0, 1) }, uBoX: { value: new T.Vector3(1, 0, 0) }, uBoY: { value: new T.Vector3(0, 1, 0) }, uBoA: { value: many(20, () => new T.Vector4()) }, uBoR: { value: many(20, () => 0) } });
 
@@ -59,7 +59,7 @@ vec2 burnt(vec3 p){ if(uBnN==0) return vec2(0.); vec2 q=p.xy+p.z*vec2(.83,.71); 
 // 壊した棟の中の明るさ。窓は奥ほど暗く、破った穴は、穴の大きさと離れ方と面の向きで決まる（uGnd・topUV・gV0 の宣言より後ろに置く）
 //   どの部屋かを探すくり返しが重い（図書館で 1 コマの 3 割。2026-12-26 に実測）。部屋を囲む箱の外と、空の見える所では探さない。家具と飛ぶ塊（ROOMV）は、頂点ごとに 1 回だけ探す
 export const RMFIND = /* glsl */`
-uniform highp int uRmN; uniform highp vec4 uRmC[8], uRmA[8], uRmB[8]; uniform highp vec3 uRmLo, uRmHi;
+uniform highp int uRmN; uniform highp vec4 uRmC[12], uRmA[12], uRmB[12]; uniform highp vec3 uRmLo, uRmHi;
 int rmFind(vec3 p, float lm, out float o){ o=0.; if(any(lessThan(p,uRmLo))||any(greaterThan(p,uRmHi))) return -1; float q=-1.; int j=-1; for(int i=0;i<uRmN;i++){ vec4 A=uRmA[i], C=uRmC[i], B=uRmB[i]; vec3 d=p-C.xyz; float v=dot(d.xy,A.xy), u=dot(d.xy,vec2(A.y,-A.x)); if(v>B.z||u<B.x||u>B.y||p.z>A.w||p.z<A.z-(v<.03?2.5:0.)) continue;
   if(v<.03){ if(v>-2.5&&lm<.5) o=max(o,mix(.36,.56,smoothstep(-.1,-1.,v))); continue; }      // 外の壁より手前の、焼いた光の地図を持たない面（こぼれた塊、むき出しの梁の先）
   float w=C.w*C.w/(C.w*C.w+dot(d,d)); if(w>q){ q=w; j=i; } } return j; }      // いくつも重なるときは、大きく近い穴の部屋
@@ -68,19 +68,23 @@ flat varying highp vec2 vRm;
 #endif
 `;
 export const ROOM = RMFIND + /* glsl */`
-uniform highp vec4 uRmL[8];
-void roomLit(vec3 p, vec3 N, float lm, inout float vis, inout vec3 gl, inout vec3 gRm){ if(any(lessThan(p,uRmLo))||any(greaterThan(p,uRmHi))) return; float g=smoothstep(.78,.5,textureLod(uGnd,topUV(p.xy+N.xy*.35*lm),0.).a), o; if(lm>.5&&g<=0.) return;
+uniform highp vec4 uRmL[12];
+// 1 つの範囲の明るさ: s = 窓や穴からの空の光の割合, G = 天井の灯り
+void rmOne(int j, vec3 p, vec3 N, out float s, out vec3 G){ vec4 C=uRmC[j], A=uRmA[j], B=uRmB[j], L=uRmL[j]; vec2 T=vec2(A.y,-A.x); vec3 d=p-C.xyz; float v=max(dot(d.xy,A.xy),0.); bool real=B.w<0.;
+  // すみの暗がり: 床・天井・間仕切り（5.4 m おき）・奥の壁（6.5 m）との境めほど暗い。L.w = 天井までの高さ（負なら間仕切りの無い部屋）。本物の室内は天井の高さがまちまちなので、天井裏の暗がりを付けない
+  float ch=abs(L.w), z=p.z-A.z-.25, U=dot(p.xy,T), cl=L.w>0.?1.:0., up=!real&&z>ch+.02?1.:0.; vec3 e=vec3(mix(9.,abs(fract(U/5.4+.5)-.5)*5.4,cl),mix(9.,abs(v-6.5),cl),real?abs(z):min(abs(z),abs(ch-z))), n=abs(vec3(dot(N.xy,T),dot(N.xy,A.xy),N.z)), k3=mix(mix(vec3(.58),vec3(1.),smoothstep(0.,1.2,e)),vec3(1.),smoothstep(.4,.8,n)); float k=k3.x*k3.y*k3.z*(1.-.55*up);
+  float l=length(d)+1e-3, R=C.w*C.w; s=k*(abs(B.w)*exp(-(real?.13:.42)*v)+1.1*R/(R+l*l)*clamp(v/l+.25,0.,1.)*(.35+.65*max(-dot(N,d)/l,0.)));      // 広い部屋は、割れた窓の光が奥まで届く
+  float sc=real?1.:1.+.20*cos(2.618*(v-1.2))*smoothstep(.5,.9,n.x)*smoothstep(ch-1.6,ch-.2,z), zc=real?min(z,ch*.8):z; G=L.rgb*k*sc*(.64*mix(.66,1.16,smoothstep(0.,ch*.8,zc))+(N.z>0.?.36:real?.05:.30)*N.z)*(1.-.88*up)*mix(dot(N.xy,A.xy)<-.3?.30:.8,1.,smoothstep(.1,.6,v)); }      // 天井の灯り: 床と机の上がいちばん明るく、壁は上ほど明るくて灯りの列に合わせてむら、天井は照り返しだけ。窓ぎわの布の、外を向いた面は、透けた光だけ
+void roomLit(vec3 p, vec3 N, float lm, inout float vis, inout vec3 gl, inout vec3 gRm){ if(any(lessThan(p,uRmLo))||any(greaterThan(p,uRmHi))) return; float g=smoothstep(.78,.5,textureLod(uGnd,topUV(p.xy+N.xy*.35*lm),0.).a), o, s; vec3 G; if(lm>.5&&g<=0.) return;
 #ifdef ROOMV
  int j=int(vRm.x); o=vRm.y;
 #else
+ // 本物の室内どうしが隣り合う所は、境め 1.5 m ずつで明るさを混ぜる（区画の境めが線になって見えないように）
+ { float W=0., S=0.; vec3 Q=vec3(0.); for(int i=0;i<uRmN;i++){ vec4 B=uRmB[i]; if(B.w>=0.) continue; vec4 A=uRmA[i], C=uRmC[i]; if(p.z>A.w+.02||p.z<A.z-.02) continue; vec3 d=p-C.xyz; float v=dot(d.xy,A.xy), u=dot(d.xy,vec2(A.y,-A.x)); if(v<-.2) continue; float e=min(min(u-B.x,B.y-u),B.z-v); if(e<-1.5) continue; float w=smoothstep(-1.5,1.5,e)*(.04+C.w*C.w/(C.w*C.w+dot(d,d)+1e-3)); rmOne(i,p,N,s,G); W+=w; S+=s*w; Q+=G*w; }
+   if(W>1e-4){ vis=mix(vis,gV0*min(S/W+.045,1.),g); gRm=Q/W*g; gl*=1.-g; return; } }
  int j=rmFind(p,lm,o);
 #endif
- if(j>=0){ vec4 C=uRmC[j], A=uRmA[j], B=uRmB[j], L=uRmL[j]; vec2 T=vec2(A.y,-A.x); vec3 d=p-C.xyz; float v=dot(d.xy,A.xy); bool real=B.w<0.;
-  // すみの暗がり: 床・天井・間仕切り（5.4 m おき）・奥の壁（6.5 m）との境めほど暗い。L.w = 天井までの高さ（負なら間仕切りの無い部屋）。本物の室内は天井の高さがまちまちなので、天井裏の暗がりを付けない
-  float ch=abs(L.w), z=p.z-A.z-.25, U=dot(p.xy,T), cl=L.w>0.?1.:0., up=!real&&z>ch+.02?1.:0.; vec3 e=vec3(mix(9.,abs(fract(U/5.4+.5)-.5)*5.4,cl),mix(9.,abs(v-6.5),cl),real?abs(z):min(abs(z),abs(ch-z))), n=abs(vec3(dot(N.xy,T),dot(N.xy,A.xy),N.z)), k3=mix(mix(vec3(.58),vec3(1.),smoothstep(0.,1.2,e)),vec3(1.),smoothstep(.4,.8,n)); float k=k3.x*k3.y*k3.z*(1.-.55*up);
-  float l=length(d)+1e-3, R=C.w*C.w, s=k*(abs(B.w)*exp(-(real?.13:.42)*v)+1.1*R/(R+l*l)*clamp(v/l+.25,0.,1.)*(.35+.65*max(-dot(N,d)/l,0.)));      // 広い部屋は、割れた窓の光が奥まで届く
-  float sc=1.+.20*cos(2.618*(v-1.2))*smoothstep(.5,.9,n.x)*smoothstep(ch-1.6,ch-.2,z); gRm=L.rgb*k*sc*(.64*mix(.66,1.16,smoothstep(0.,ch*.8,z))+(N.z>0.?.36:real?.16:.30)*N.z)*(1.-.88*up)*mix(dot(N.xy,A.xy)<-.3?.30:.8,1.,smoothstep(.1,.6,v));      // 天井の灯り: 床と机の上がいちばん明るく、壁は上ほど明るくて灯りの列に合わせてむら、天井は照り返しだけ。窓ぎわの布の、外を向いた面は、透けた光だけ
-  vis=mix(vis,gV0*min(s+(real?.045:.012),1.),g); gRm*=g; gl*=1.-g; } if(o>0.) vis=max(vis,gV0*o); }
+ if(j>=0){ rmOne(j,p,N,s,G); gRm=G*g; vis=mix(vis,gV0*min(s+(uRmB[j].w<0.?.045:.012),1.),g); gl*=1.-g; } if(o>0.) vis=max(vis,gV0*o); }
 `;
 
 // 芝の色。むらの地図（土・明るさ・枯れ具合）と伸び具合の地図から決める（Blender 版 kit/mats_x_turf.py と同じ色）
@@ -94,6 +98,9 @@ vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTop
 `;
 
 export const HEAD = /* glsl */`
+#ifdef GLASS
+uniform float uVoN; uniform vec4 uVoA[16], uVoB[16];
+#endif
 uniform highp sampler2D uTab; uniform highp sampler2DArray uDet; uniform sampler2D uGrime, uTop, uGnd, uLM, uRoad; uniform vec4 uTopBox; uniform float uWet, uRain, uSnow, uLamp, uNite, uTime, uLMon, uRoom, uHard; uniform vec3 uGrass; uniform vec4 uHaze, uFloor;
 float lawnTex(vec3 wp,vec3 n){ vec2 pq=n.z<.5?vec2(dot(wp.xy,normalize(vec2(-n.y,n.x)+1e-5)),wp.z*.55):wp.xy, q1=pq/1.7, q2=mat2(.8,.6,-.6,.8)*pq/2.3; return mix(texture(uDet,vec3(q1,5.)).r/max(textureLod(uDet,vec3(q1,5.),5.).r,.05),texture(uDet,vec3(q2,5.)).r/max(textureLod(uDet,vec3(q2,5.),5.).r,.05),smoothstep(.35,.65,texture2D(uGrime,wp.xy/5.3).g)); }      // 芝の葉の濃淡
 uniform sampler2D uDyn; uniform mat4 uDynM; uniform float uDynOn;
@@ -218,7 +225,11 @@ const SURF = /* glsl */`
   vec3 g1=texture2D(uGrime,Np.z>.6?wp.xy/9.:vec2(uv.x/4.3,uv.y/9.)).rgb, g2=texture2D(uGrime,Np.z>.6?wp.xy/31.:uv/17.).rgb; float por=d.z;
   gB*=mix(1.,(.90+.20*g1.b)*(.92+.16*g2.b),por*(kind==4.?.6:1.)*.8);
   // 空き地: 土の出た所・わだち・雑草（tools/web_lots.py の地図）。雑草の葉は green.js が生やす
-  if(kind>10.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); vec2 t=(wp.xy-uTopBox.xy)/uTopBox.zw; float gk=texture2D(uGrs,t).r, tn=texture2D(uTurf,t).g*2.-1., n3=.5*(texture2D(uGrime,wp.xy/3.1).b+texture2D(uGrime,mat2(.8,.6,-.6,.8)*wp.xy/4.7+.4).b), n5=texture2D(uGrime,mat2(.6,-.8,.8,.6)*wp.xy/11.3+.7).b, n4=mix(texture2D(uGrime,mat2(.96,.28,-.28,.96)*wp.xy/.83).b,texture2D(uGrime,mat2(.6,.8,-.8,.6)*wp.xy/1.27+.2).b,smoothstep(.35,.65,n5)), nr=smoothstep(26.,5.,dist);
+  // 本の背: 箱 1 つに 2〜4 cm 幅の本を並べる。色は箱の色を中心に散らし、題の帯・下の札・すき間の暗さを付ける
+  if(kind>11.5){ if(abs(Np.z)>.5) gB=vec3(.62,.58,.49)*(.8+.2*h11(floor(vU.x*160.))); else { float s=floor(wp.z*2.7)*3.+floor(a.r*61.), x=(vU.x+.0075*sin(vU.x*83.+s*5.))/.029, i=floor(x), f=x-i, fr=clamp(fwidth(x)*1.7-.45,0.,1.); vec3 r=h32(vec2(i+s*17.,s+3.)), t=h32(vec2(s*7.+i,i*3.+11.));
+    vec3 C=mix(gB,r.z>.45?vec3(.56,.53,.46)*(.55+.6*r.y):.10+.13*cos(6.2832*(r.y+vec3(0.,.36,.62))),step(.42,r.x)); float v=vU.y, bd=step(.115+.05*t.x,v)*step(v,.145+.07*t.x+.03*t.y); C=mix(C,mix(vec3(.60,.56,.46),vec3(.035),step(.2,dot(C,vec3(.33)))),bd*step(.35,t.z)*.7); C=mix(C,vec3(.70,.70,.67),step(.014,v)*step(v,.042)*step(.12,t.y)*step(.1,f)*step(f,.9)*.9);
+    C*=mix(.16,1.,smoothstep(0.,.10,min(f,1.-f)))*mix(1.,.62,smoothstep(.0,.9,abs(f-.5)*1.1)); gB=mix(C,mix(gB,vec3(.26,.24,.21),.45)*.86,fr); } }
+  else if(kind>10.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); vec2 t=(wp.xy-uTopBox.xy)/uTopBox.zw; float gk=texture2D(uGrs,t).r, tn=texture2D(uTurf,t).g*2.-1., n3=.5*(texture2D(uGrime,wp.xy/3.1).b+texture2D(uGrime,mat2(.8,.6,-.6,.8)*wp.xy/4.7+.4).b), n5=texture2D(uGrime,mat2(.6,-.8,.8,.6)*wp.xy/11.3+.7).b, n4=mix(texture2D(uGrime,mat2(.96,.28,-.28,.96)*wp.xy/.83).b,texture2D(uGrime,mat2(.6,.8,-.8,.6)*wp.xy/1.27+.2).b,smoothstep(.35,.65,n5)), nr=smoothstep(26.,5.,dist);
     { gB=mix(a.rgb,gB,mix(.25,.75,nr)); } gB*=.80*(1.+tn*.75)*(.70+.60*n5)*(.84+.32*n3)*mix(1.,.60+.80*n4,nr*.6); gB=mix(gB,vec3(.150,.116,.078)*(.72+.56*n3),smoothstep(.22,.72,so+(g1.b-.5)*.40+(n3-.5)*.25)*.72); float m_=smoothstep(.26,.62,gk+(n3-.5)*.42+(n4-.5)*.18*nr); gB=mix(gB,L_*mix(.72,1.,smoothstep(5.,24.,dist)),m_*.82); gR=mix(gR,.96,m_); }
   else if(kind>8.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); float r=abs(vU.y), n3=texture2D(uGrime,wp.xy/1.9).b;
     if(kind<9.5){ float am=.04+(g1.b-.5)*.10+(g2.b-.5)*.10+.36*smoothstep(.50,.86,r+(g1.b-.5)*.55), fr=clamp(max(fw.x/.93,fw.y/.30)*2.2-.35,0.,1.); float m_=mix(smoothstep(-.012,.02,am+(n3-.5)*.17-eD),clamp(am*5.,0.,1.)*.75,fr); gB=mix(gB,L_*mix(.72,1.,smoothstep(5.,24.,dist))*mix(1.,lawnTex(wp,N0),.55*smoothstep(60.,6.,dist)),m_); gR=mix(gR,.95,m_); gN=normalize(mix(gN,N0,m_*.7)); }
@@ -231,16 +242,16 @@ const SURF = /* glsl */`
   gOpen=(uWet>0.||uSnow>0.)?openSky(vWP+vec3((g1.rg-.5)*.55+(g2.rg-.5)*.45,0.)):0.; gWet=0.; gPd=0.; gSn=0.;
 #ifdef GLASS
   { // 窓: 反射する板の奥に、灯り・天井・壁・机のある部屋を計算で描く
-    vec3 n=N0; vec3 t=normalize(cross(vec3(0.,0.,1.),n)+vec3(1e-5,0.,0.)); vec3 v=normalize(wp-cameraPosition); vec3 r=vec3(dot(v,t),v.z,-dot(v,n)); r.z=max(r.z,.05); vec2 s=vec2(dot(wp,t),wp.z-uFloor.x); vec2 sz=uFloor.zy; vec2 id2=floor(s/sz); vec2 q=fract(s/sz)*sz; float D=uFloor.w; vec3 rn=h33(vec3(id2,floor(dot(wp,n)*.3))); vec3 iv=1./r; float tx=((r.x>0.?sz.x:0.)-q.x)*iv.x, ty=((r.y>0.?sz.y:0.)-q.y)*iv.y, tz=D*iv.z; float tm=min(tx,min(ty,tz)); vec3 h=vec3(q,0.)+r*tm; float lit=step(rn.x,.30+.33*uRoom*step(.5,uLamp)); vec3 wall=mix(vec3(.55,.54,.50),vec3(.42,.38,.33),rn.y); vec3 col; float gl=0.;
+    vec3 n=N0; vec3 t=normalize(cross(vec3(0.,0.,1.),n)+vec3(1e-5,0.,0.)); vec3 v=normalize(wp-cameraPosition); vec3 r=vec3(dot(v,t),v.z,-dot(v,n)); r.z=max(r.z,.05); vec2 s=vec2(dot(wp,t),wp.z-uFloor.x); vec2 sz=uFloor.zy; float D=uFloor.w, vo=0.; for(int i=0;i<16;i++){ if(float(i)>=uVoN) break; vec4 A=uVoA[i], B=uVoB[i]; vec3 p_=wp-n*1.2; vec2 d_=p_.xy-A.xy; if(p_.z>B.z&&p_.z<B.w&&abs(d_.x*A.z+d_.y*A.w)<B.x&&abs(-d_.x*A.w+d_.y*A.z)<B.y){ vo=1.; s.y=wp.z-B.z; sz=vec2(40.,B.w-B.z); D=2.*min(B.x,B.y)-1.; break; } } /* 吹き抜け: 階で区切らず、机も置かない */ vec2 id2=floor(s/sz); vec2 q=fract(s/sz)*sz; vec3 rn=h33(vec3(id2,floor(dot(wp,n)*.3))); vec3 iv=1./r; float tx=((r.x>0.?sz.x:0.)-q.x)*iv.x, ty=((r.y>0.?sz.y:0.)-q.y)*iv.y, tz=D*iv.z; float tm=min(tx,min(ty,tz)); vec3 h=vec3(q,0.)+r*tm; float lit=max(vo,step(rn.x,.30+.33*uRoom*step(.5,uLamp))); vec3 wall=mix(vec3(.55,.54,.50),vec3(.42,.38,.33),rn.y); vec3 col; float gl=0.;
     if(tm==ty){ if(r.y>0.){ col=vec3(.62); vec2 l=abs(vec2(mod(h.x,1.8)-.9,mod(h.z,2.4)-1.2)); gl=step(l.x,.16)*step(l.y,.62); } else { col=vec3(.17,.16,.15); vec2 l=abs(vec2(mod(h.x,1.6)-.8,mod(h.z,1.5)-.75)); } } else if(tm==tz){ col=wall; col*=mix(1.,.45,step(abs(h.x-sz.x*.5),.9)*step(h.y,2.1)); col*=1.-.35*step(1.,h.y)*step(h.y,2.2)*step(.5,rn.z)*step(1.2,abs(h.x-sz.x*.5)); } else col=wall*.86;
     // 机と椅子の高さの帯
-    { float td=(.74-q.y)*iv.y; if(r.y<0.&&td>0.&&td<tm){ vec3 k=vec3(q,0.)+r*td; vec2 l=abs(vec2(mod(k.x+.3,2.1)-1.05,mod(k.z,1.7)-1.)); if(l.x<.78&&l.y<.24&&k.z>.6){ col=vec3(.50,.44,.36); tm=td; } } }
+    { float td=(.74-q.y)*iv.y; if(vo<.5&&r.y<0.&&td>0.&&td<tm){ vec3 k=vec3(q,0.)+r*td; vec2 l=abs(vec2(mod(k.x+.3,2.1)-1.05,mod(k.z,1.7)-1.)); if(l.x<.78&&l.y<.24&&k.z>.6){ col=vec3(.50,.44,.36); tm=td; } } }
     float dayl=exp(-(tm*r.z)*.42)*.55*gVis; float il=lit*mix(.35,.050*(.55+.9*rn.y),uLamp); vec3 warm=mix(vec3(1.,.93,.82),vec3(.88,.96,1.),step(.4,rn.z)); 
     // ブラインド
-    float bl=step(.62,rn.z)*step(sz.y*(.25+.6*rn.y),q.y); vec3 blc=vec3(.62,.62,.58)*(.8+.2*sin(q.y*250.)*smoothstep(12.,3.,dist)); vec3 amb=uHaze.rgb; vec3 inn=col*(amb*dayl*2.2+warm*il*mix(.55,1.0,uLamp)*.30)+gl*lit*warm*mix(1.1,.26,uLamp)*.55; inn=mix(inn,blc*(amb*.32*gVis+warm*il*.12),bl);
+    float bl=step(.62,rn.z)*step(sz.y*(.25+.6*rn.y),q.y)*(1.-vo); vec3 blc=vec3(.62,.62,.58)*(.8+.2*sin(q.y*250.)*smoothstep(12.,3.,dist)); vec3 amb=uHaze.rgb; vec3 inn=col*(amb*dayl*2.2+warm*il*mix(.55,1.0,uLamp)*.30)+gl*lit*warm*mix(1.1,.26,uLamp)*.55; inn=mix(inn,blc*(amb*.32*gVis+warm*il*.12),bl);
     gE+=inn*.88*(1.-b.w); gB=vec3(.012); gR=.03; gM=0.; gVis=mix(gVis,1.,.3)*(1.-.75*b.w); }      // b.w = ガラスの色の濃さ
 #endif
-  if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):0.)); gB=vec3(.8); }
+  if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):uRmN>0&&all(greaterThan(vWP,uRmLo))&&all(lessThan(vWP,uRmHi))?(1.-uLamp)*1.7:0.)); gB=vec3(.8); }
   if(uWet>0.){ float up=smoothstep(.25,.8,N0.z); float side=(.12+.45*g1.r)*smoothstep(0.,.6,1.-abs(N0.z)); gWet=mix(side*.8,1.,up)*gOpen*uWet; float flat_=smoothstep(.985,.9985,N0.z); gPd=(kind==4.?0.:1.)*flat_*gOpen*smoothstep(.59-.22*uWet,.46-.22*uWet,g1.b*.6+g2.b*.4)*step(.2,uWet)*uWet; float dk=gWet*por; gB=mix(gB,gB*gB*1.15,.5*dk)*(1.-.28*dk); gR=mix(gR,.22,gWet*.75); gR=mix(gR,.02,gPd); gN=normalize(mix(gN,N0,max(gPd,gWet*.35))); gB*=1.-.45*gPd; if(uRain>0.&&dist<45.){ vec2 w=ripple(wp.xy,uTime)*gPd*uRain*smoothstep(45.,8.,dist); gN=normalize(gN+vec3(w,0.)); } }
   if(uSnow>0.){ float e=(g1.r-.5)*.5+(g2.r-.5)*.4; gSn=smoothstep(.46,.70,Np.z+e*.30)*gOpen*smoothstep(0.,.25,uSnow-(.5-g2.b)*.35); vec3 rs=N0.z>.8&&kind!=2.&&gSn>0.?roadSn(vWP):vec3(0.); gB*=1.-.42*rs.x; gR=mix(gR,.24,rs.x*.75); gSn*=1.-rs.x; gB=mix(gB,mix(vec3(.86,.885,.92),vec3(.30,.302,.30),clamp((rs.y+rs.x*.6)*(.80+.5*(g2.b-.4)),0.,.92)),gSn); gR=mix(gR,.62,gSn); gM*=1.-gSn; gE*=1.-gSn; vec2 k=(texture2D(uGrime,wp.xy/3.1).rg-texture2D(uGrime,wp.xy/3.1+.013).rg)*.30+(texture2D(uGrime,wp.xy/19.).rg-texture2D(uGrime,wp.xy/19.+.02).rg)*.45; gN=normalize(mix(gN,normalize(N0+vec3(k*(1.-.5*rs.z),0.)),gSn));
     if(dist<60.){ float hs=.05*(1.-rs.x)*(1.-.35*rs.z); vec3 q1=dFdx(wp), q2=dFdy(wp), c1=cross(q2,gN), c2=cross(gN,q1); float dt=dot(q1,c1); vec3 gd=sign(dt)*(dFdx(hs)*c1+dFdy(hs)*c2)/max(abs(dt),1e-7); float gl=length(gd); gN=normalize(gN-gd*min(1.,.7/max(gl,1e-4))*step(1e-5,max(rs.y,rs.x))*smoothstep(60.,30.,dist)); } }

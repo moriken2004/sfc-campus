@@ -332,12 +332,13 @@ export class Collapse {
       const o = []; for (let i = 0; i < g.V.length; i += 5) o.push(g.V[i], g.V[i + 1]); return o; };
     const rect = (a, b, w) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = hypot(dx, dy) || 1, x = -dy / l * w, y = dx / l * w;
       return ccw([a[0] + x, a[1] + y, a[0] - x, a[1] - y, b[0] - x, b[1] - y, b[0] + x, b[1] + y]); }, box = (L, z0, z1, m, s) => prism(L, z0, z1, m, s);
+    const I = this.rooms?.inside, air = (z, h) => !!I?.hole?.(z.c[0], z.c[1], h);      // 吹き抜けの中には、床も間仕切りも足さない
     for (const p of j.parts) {
       const fl = p.fk, lab = /lab|office|lib|lobby/.test(p.use), top = p.use === 'gym' ? id.wood : lab ? id.carpet : id.floor; let used = 0;
       for (const z of p.z) if (!z.wall) {
         const L = ccw(z.poly), e = L.length / 2; if (!p.on) { const s = { row: j.stay, lo: [0, 0, 0], hi: [0, 0, 0], P: { c: [0, 0, 0], e1: [1, 0, 0], e2: [0, 1, 0], e3: [0, 0, 1] } };
           prism(L, p.lv[0].z - .4, p.lv[0].z - .01, [top, id.conc, id.conc], s); }
-        for (let u = 1; u < fl.length; u++) { const k = fl[u], l = p.lv[k], P = slab(z, k), H_ = l.z - p.lv[fl[u - 1]].z, zt = l.z - (l.roof ? .06 : .005), light = p.use === 'gym' && l.roof,
+        for (let u = 1; u < fl.length; u++) { const k = fl[u], l = p.lv[k]; if (!l.roof && air(z, l.z)) continue; const P = slab(z, k), H_ = l.z - p.lv[fl[u - 1]].z, zt = l.z - (l.roof ? .06 : .005), light = p.use === 'gym' && l.roof,
           tk = light ? .1 : .24; for (const s of P.S) { const a = cutP(L, s); if (!a) continue; const t = !l.roof && lab && h1(z.i, k, 3) < .6 ? id.carpet : l.roof ? id.conc : top;
           prism(a, zt - tk, zt, [t, light ? id.steel : id.conc, id.conc], s); if (!light) for (let i = 0; i < a.length; i += 2) {
           const k = (i + 2) % a.length, ex = a[k] - a[i], ey = a[k + 1] - a[i + 1], l = hypot(ex, ey); if (l < .8) continue;
@@ -355,7 +356,7 @@ export class Collapse {
         prism(rect(a, b, w), zz(i), zz(i + 1), [id.conc, id.conc, id.conc], s); }); } yield;
       // 間仕切り。廊下に沿った壁は多く、部屋どうしの壁は少し
       if (!gym && !p.R) for (let k = 0; k + 1 < p.lv.length; k++) for (const z of p.z) {
-        if (z.wall || !z.ij || !p.lv[k].fl) continue; const L = z.poly, H_ = (p.lv.find((l, i) => i > k && l.fl)?.z ?? p.top) - p.lv[k].z;
+        if (z.wall || !z.ij || !p.lv[k].fl || air(z, p.lv[k].z + 1.2)) continue; const L = z.poly, H_ = (p.lv.find((l, i) => i > k && l.fl)?.z ?? p.top) - p.lv[k].z;
         for (const [a, b, pr, last] of [[4, 6, .62, z.ij[1] + 1 === p.n[1]], [2, 4, .42, z.ij[0] + 1 === p.n[0]]]) {
         if (last || h1(z.i, k, a) > pr * (p.use === 'hall' || p.use === 'cafe' ? .4 : 1)) continue; const A = [L[a], L[a + 1]], B = [L[b], L[b + 1]], l = hypot(B[0] - A[0], B[1] - A[1]),
         e = [(B[0] - A[0]) / l, (B[1] - A[1]) / l], z0 = p.lv[k].z, z1 = z0 + min(p.ch + .3, H_ - .3),

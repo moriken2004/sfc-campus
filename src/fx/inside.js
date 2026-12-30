@@ -3,9 +3,11 @@
 //   const I = await Inside.load(map, cut);  const z = I.find(x, y, z);  I.open(z) → { h 動かない形, items };  I.close(z);  棟が崩れるときは I.ride(名前, j) と I.step(dt, 山の高さ)
 import * as T from '../../lib/three.module.min.js';
 import { U, uber, pieceDepth } from '../uber.js';
+const url = f => new URL('../../data/fx/' + f, import.meta.url);
 const { cos, sin, PI, abs, min, max, hypot, floor } = Math, _m = new T.Matrix4(), _p = new T.Vector3(), _q = new T.Quaternion(), _q2 = new T.Quaternion(), _s = new T.Vector3(), _1 = new T.Vector3(1, 1, 1), _v = new T.Vector3();
 
 // 行列の表で動く、ひとまとまりの形。L = [{ P 位置, N, V, M, I（もとの置き場所の座標）, c まん中, h 半分の大きさ, rz }]
+let SHADE = null;
 class Moving {
   constructor(map, name, L) {
     this.map = map; this.n = L.length; let nv = 0, ni = 0; for (const l of L) { nv += l.P.length / 3; ni += l.I.length; }
@@ -18,51 +20,71 @@ class Moving {
     m.onBeforeCompile = s => { f(s); s.uniforms.uPc = tab; }; const dm = pieceDepth(), d = dm.onBeforeCompile; dm.onBeforeCompile = s => { d(s); s.uniforms.uPc = tab; };
     const o = this.o = new T.Mesh(g, m); o.customDepthMaterial = dm; o.name = 'fx_inside_' + name; o.renderOrder = 1; o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; map.root.parent.add(o);
   }
-  set(it) { _m.multiplyMatrices(it.m, it.inv); this.R.set(_m.elements, it.row * 16); this.tex.needsUpdate = true; }
-  off() { const o = this.o; o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); o.customDepthMaterial.dispose(); this.tex.dispose(); }
+  // 床に置いた物の足もとの、やわらかい影（1 区画で 1 回の描画）。物が動いたら、その物の影だけ消す
+  shade(L) { if (!L.length) return; const n = L.length, P = new Float32Array(n * 12), Q = new Float32Array(n * 8), H = new Float32Array(n * 8), I = new Uint32Array(n * 6); this.sr = new Map(); L.forEach(({ it, z }, k) => { const [x, y] = it.c, h = it.t.h, m = .17, c = it.m0.elements[0], s = it.m0.elements[1]; this.sr.set(it.row, k);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], j) => { const u = a * (h[0] + m), v = b * (h[1] + m), i = k * 4 + j; P.set([x + u * c - v * s, y + u * s + v * c, z + .008], i * 3); Q.set([u, v], i * 2); H.set([h[0], h[1]], i * 2); }); I.set([0, 1, 2, 0, 2, 3].map(q => q + k * 4), k * 6); });
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('aQ', new T.BufferAttribute(Q, 2)); g.setAttribute('aH', new T.BufferAttribute(H, 2)); g.setIndex(new T.BufferAttribute(I, 1)); g.boundingSphere = this.o.geometry.boundingSphere;
+    const o = this.sh = new T.Mesh(g, SHADE ||= new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, blending: T.CustomBlending, blendSrc: T.ZeroFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
+      vertexShader: 'attribute vec2 aQ, aH; varying vec2 vQ, vH; void main(){ vQ=aQ; vH=aH; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vQ, vH; void main(){ vec2 d=abs(vQ)-vH+.05; float s=length(max(d,0.))+min(max(d.x,d.y),0.); gl_FragColor=vec4(0.,0.,0.,.46*smoothstep(.17,-.16,s)*clamp(min(vH.x,vH.y)*5.,.3,1.)); }' }));
+    o.name = 'fx_shade'; o.renderOrder = 3; o.matrixAutoUpdate = false; this.o.add(o); }
+  set(it) { const k = this.sr?.get(it.row); if (k !== undefined) { this.sr.delete(it.row); this.sh.geometry.attributes.position.array.fill(0, k * 12, k * 12 + 12); this.sh.geometry.attributes.position.needsUpdate = true; } _m.multiplyMatrices(it.m, it.inv); this.R.set(_m.elements, it.row * 16); this.tex.needsUpdate = true; }
+  off() { const o = this.o; this.sh?.geometry.dispose(); o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); o.customDepthMaterial.dispose(); this.tex.dispose(); }
 }
 
 export class Inside {
-  static async load(map, cut) {
-    const u = f => new URL('../../data/fx/' + f, import.meta.url), [J, b] = await Promise.all([fetch(u('inside.json')).then(r => r.ok ? r.json() : null), fetch(u('inside.bin.gz')).then(r => r.ok ? r.arrayBuffer() : null)]); if (!J || !b) return null;
-    const h = new Uint8Array(b, 0, 2), raw = h[0] === 31 && h[1] === 139 ? await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; return new Inside(map, cut, J, raw);
-  }
-  constructor(map, cut, J, raw) {
-    this.map = map; this.cut = cut; this.J = J; this.raw = raw; this.rides = []; this.Z = J.zones; for (const z of J.zones) { const a = (z.a || 0) * PI / 180; z.cs = [cos(a), sin(a)]; z.id = z.b + '.' + z.n; }
+  static async load(map, cut) { const J = await fetch(url('inside.json')).then(r => r.ok ? r.json() : null); if (!J) return null; const I = new Inside(map, cut, J); if (I.Z.some(z => z.b === 'lounge')) await I.fetch('lounge'); return I; }
+  constructor(map, cut, J) {
+    this.map = map; this.cut = cut; this.J = J; this.B = {}; this.rides = []; this.gen = 0; this.low = false; this.Z = J.zones; this.names = new Set(J.zones.map(z => z.b)); this.vo = J.zones.flatMap(z => z.void || []).map(v => [v[0], v[1], v[2], v[3], cos((v[4] || 0) * PI / 180), sin((v[4] || 0) * PI / 180), v[5], v[6]]); for (const z of J.zones) { const a = (z.a || 0) * PI / 180; z.cs = [cos(a), sin(a)]; z.id = z.b + '.' + z.n; z.st = -1; z.items = []; }
     // 材質の表に、室内だけで使う材質の行を足す
     const K = Object.keys(J.tab).filter(k => !cut.mi.has(k)), t0 = U.uTab.value.image.data, n = map.J.mats.length, A = new Float32Array((n + K.length) * 16); A.set(t0.subarray(0, n * 16)); K.forEach((k, i) => { A.set(J.tab[k], (n + i) * 16); cut.mi.set(k, n + i); });
-    if (K.length) { map.J.mats.push(...K); const t = new T.DataTexture(A, 4, n + K.length, T.RGBAFormat, T.FloatType); t.needsUpdate = true; U.uTab.value = t; } this.mats = J.mats.map(k => cut.mat(k));
+    if (K.length) { map.J.mats.push(...K); const t = new T.DataTexture(A, 4, n + K.length, T.RGBAFormat, T.FloatType); t.needsUpdate = true; U.uTab.value = t; }
+    // 吹き抜けの窓: 遠くの窓に描く計算の部屋を、天井の高い 1 つの空間にする
+    this.VO = J.zones.flatMap(z => z.void || []); this.voids({ x: 0, y: 0 });
   }
+  // 1 棟ぶんの形を読む（近づいたとき・壊すときに 1 度だけ）→ 読めたら true
+  fetch(b) { const r = this.B[b] ||= {}; return r.p ||= (async () => { try { const [J, d] = await Promise.all([fetch(url(`in/${b}.json`)).then(r => r.ok ? r.json() : null), fetch(url(`in/${b}.bin.gz`)).then(r => r.ok ? r.arrayBuffer() : null)]); if (!J || !d) return false;
+      const h = new Uint8Array(d, 0, 2); r.raw = h[0] === 31 && h[1] === 139 ? await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : d; r.mesh = J.mesh; r.mats = J.mats.map(k => this.cut.mat(k));
+      for (const q of J.zones) { const z = this.Z.find(z => z.b === b && z.n === q.n); if (z) { z.st = q.st; z.items = q.items; } } r.ok = true; return true; } catch (e) { console.warn('室内を読めない: ' + b + ' ' + e.message); return false; } })(); }
+  ok(z) { return !!this.B[z.b]?.ok; }
+  gap(z, e) { const dx = e.x - z.c[0], dy = e.y - z.c[1], u = abs(dx * z.cs[0] + dy * z.cs[1]), v = abs(-dx * z.cs[1] + dy * z.cs[0]); return z.R ? max(0, hypot(u, v) - z.R) : hypot(max(0, u - z.h[0]), max(0, v - z.h[1])); }
   // 点をふくむ区画。m = ふちの余裕
+  // 遠くの窓の絵に渡す吹き抜けは 16 個まで。目に近い順に選び、8 m 動くごとに選び直す
+  voids(e) { if (this.vat && hypot(e.x - this.vat[0], e.y - this.vat[1]) < 8) return; this.vat = [e.x, e.y]; const d = v => max(0, hypot(v[0] - e.x, v[1] - e.y) - hypot(v[2], v[3])), V = [...this.VO].sort((a, b) => d(a) - d(b)).slice(0, U.uVoA.value.length); V.forEach((v, i) => { const a = (v[4] || 0) * PI / 180; U.uVoA.value[i].set(v[0], v[1], cos(a), sin(a)); U.uVoB.value[i].set(v[2], v[3], v[5], v[6]); }); U.uVoN.value = V.length; }
+  // 吹き抜けの中か（下から .6 m、上から .5 m は、床と天井の分）
+  hole(x, y, z) { return this.vo.some(v => { const a = x - v[0], b = y - v[1]; return z > v[6] + .6 && z < v[7] - .5 && abs(a * v[4] + b * v[5]) < v[2] && abs(-a * v[5] + b * v[4]) < v[3]; }); }
   find(x, y, z, m = 0) { for (const q of this.Z) { if (z < q.z[0] || z > q.z[1]) continue; const dx = x - q.c[0], dy = y - q.c[1], u = dx * q.cs[0] + dy * q.cs[1], v = -dx * q.cs[1] + dy * q.cs[0];
     if (q.R ? hypot(u, v) < q.R + m : abs(u) < q.h[0] + m && abs(v) < q.h[1] + m) return q; } return null; }
-  mesh(i) { const m = this.J.mesh[i]; if (m.P) return m; let o = m.o; const al = n => { const p = o; o += n; o += -o & 3; return p; }, B = this.raw, p = new Uint16Array(B, al(m.v * 6), m.v * 3), u = new Int16Array(B, al(m.v * 4), m.v * 2), k = new Uint16Array(B, al(m.v * 2), m.v);
+  mesh(b, i) { const B_ = this.B[b], m = B_.mesh[i]; if (m.P) return m; let o = m.o; const al = n => { const p = o; o += n; o += -o & 3; return p; }, B = B_.raw, p = new Uint16Array(B, al(m.v * 6), m.v * 3), u = new Int16Array(B, al(m.v * 4), m.v * 2), k = new Uint16Array(B, al(m.v * 2), m.v);
     m.I = m.w ? new Uint32Array(B, al(m.t * 12), m.t * 3) : new Uint16Array(B, al(m.t * 6), m.t * 3); m.N = new Int8Array(B, al(m.v * 3), m.v * 3); m.P = new Float32Array(m.v * 3); m.V = new Float32Array(m.v * 2); m.M = new Uint16Array(m.v); m.h = [0, 0, 0];
-    for (let i = 0; i < m.v; i++) { for (let j = 0; j < 3; j++) { const v = m.P[i * 3 + j] = p[i * 3 + j] * m.sc[j] + m.lo[j]; m.h[j] = max(m.h[j], abs(v)); } m.V[i * 2] = u[i * 2] / 500; m.V[i * 2 + 1] = u[i * 2 + 1] / 500; m.M[i] = this.mats[k[i]]; } return m; }
+    for (let i = 0; i < m.v; i++) { for (let j = 0; j < 3; j++) { const v = m.P[i * 3 + j] = p[i * 3 + j] * m.sc[j] + m.lo[j]; m.h[j] = max(m.h[j], abs(v)); } m.V[i * 2] = u[i * 2] / 500; m.V[i * 2 + 1] = u[i * 2 + 1] / 500; m.M[i] = B_.mats[k[i]]; } return m; }
   // 置き方を当てた形（もとの場所の座標）
-  placed([i, x, y, z, a]) { const m = this.mesh(i), c = cos(a), s = sin(a), P = new Float32Array(m.P.length), N = new Int8Array(m.N.length); for (let k = 0; k < P.length; k += 3) { const p = m.P[k], q = m.P[k + 1], e = m.N[k], f = m.N[k + 1]; P[k] = x + p * c - q * s; P[k + 1] = y + p * s + q * c; P[k + 2] = z + m.P[k + 2];
+  placed(b, [i, x, y, z, a]) { const m = this.mesh(b, i), c = cos(a), s = sin(a), P = new Float32Array(m.P.length), N = new Int8Array(m.N.length); for (let k = 0; k < P.length; k += 3) { const p = m.P[k], q = m.P[k + 1], e = m.N[k], f = m.N[k + 1]; P[k] = x + p * c - q * s; P[k + 1] = y + p * s + q * c; P[k + 2] = z + m.P[k + 2];
     N[k] = e * c - f * s; N[k + 1] = e * s + f * c; N[k + 2] = m.N[k + 2]; } return { P, N, V: m.V, M: m.M, I: m.I, c: [x, y, z], h: m.h, a }; }
   item(l, row, own, kind) { const h = l.h.map(v => max(.03, v)), M = new T.Matrix4().makeRotationZ(l.a || 0).setPosition(...l.c), V = 8 * h[0] * h[1] * h[2]; return { t: { k: kind, h, mass: min(70, max(3, V * 55)) }, m: M, m0: M.clone(), inv: M.clone().invert(), row, own, live: true, cell: null, c: l.c }; }
   // 動く物の形を、見えないまま先に組んでおく（壊した瞬間に止まらないように、近くに来たときに 1 区画ずつ）
-  prep(z, now = false) { if (z.pre || z.on || !z.items.length) return z.pre; const L = z.items.map(i => this.placed(i)), w = new Moving(this.map, z.id, L); w.o.visible = false; if (!now) this.onPrep?.(w.o); return z.pre = { w, items: L.map((l, i) => this.item(l, i, w, 'inside')) }; }
+  prep(z, now = false) { if (z.pre || z.on || !z.items.length) return z.pre; const L = z.items.map(i => this.placed(z.b, i)), w = new Moving(this.map, z.id, L); w.o.visible = false; if (!now) this.onPrep?.(w.o); return z.pre = { w, items: L.map((l, i) => this.item(l, i, w, 'inside')) }; }
   // 計算プログラムの下ごしらえ用の、1 つだけの形（show.js が試し描きして、すぐ捨てる）
-  probe() { const z = this.Z.find(z => z.items.length); if (!z) return null; const w = new Moving(this.map, 'probe', [this.placed(z.items[0])]); w.o.visible = false; return w; }
-  near(e, R = 45) { let b = null, bd = R; for (const z of this.Z) { if (z.pre || z.on || !z.items.length || z.dead) continue; const d = hypot(z.c[0] - e.x, z.c[1] - e.y) - (z.R || max(...z.h)); if (d < bd) { bd = d; b = z; } } return b; }
+  probe() { const z = this.Z.find(z => z.items.length); if (!z) return null; const w = new Moving(this.map, 'probe', [this.placed(z.b, z.items[0])]); w.o.visible = false; return w; }
+  // 近くの棟を読み、近くの区画を先に組む。組んだまま使わない物は、遠い順に片づける
+  near(e) { this.voids(e);
+    let b = null, bd = this.low ? 60 : 95; for (const z of this.Z) { if (this.B[z.b]?.p) continue; const d = this.gap(z, e); if (d < bd) { bd = d; b = z.b; } } if (b) { this.fetch(b); return null; }
+    const L = [], R = this.low ? 20 : 32, M = this.low ? 2 : 5; let q = null; for (const z of this.Z) { if (z.on || z.dead || !this.ok(z) || !z.items.length) continue; const d = this.gap(z, e) + max(0, z.z[0] - e.z, e.z - z.z[1]) * 1.5; if (z.pre) L.push([d, z]); else if (d < R && (!q || d < q[0])) q = [d, z]; }
+    L.sort((a, b) => b[0] - a[0]); if (L.length && (L[0][0] > R + 25 || L.length >= M && q && L[0][0] > q[0] + 6)) { const z = L[0][1]; z.pre.w.off(); z.pre = null; L.shift(); } return q && L.length < M ? q[1] : null; }
   open(z) {
     if (z.on) return z.on; const p = this.prep(z, true), on = z.on = { h: null, items: [], own: null }, C = this.map.col;
-    if (z.st >= 0) { const m = this.mesh(z.st), n = new Float32Array(m.N.length); for (let i = 0; i < n.length; i++) n[i] = m.N[i] / 126; on.h = this.cut.add({ pos: m.P, nor: n, uv: m.V, mat: m.M, idx: m.I }, { tag: 'room' }); }
-    if (p) { z.pre = null; on.own = p.w; p.w.o.visible = true; on.items = p.items; for (const it of on.items) { const b = it.c[2] - it.t.h[2]; if (C.floor(it.c[0], it.c[1], b + .3, .7)) it.z0 = b; } }
+    if (z.st >= 0) { const m = this.mesh(z.b, z.st), n = new Float32Array(m.N.length); for (let i = 0; i < n.length; i++) n[i] = m.N[i] / 126; on.h = this.cut.add({ pos: m.P, nor: n, uv: m.V, mat: m.M, idx: m.I }, { tag: 'room' }); }
+    if (p) { z.pre = null; on.own = p.w; p.w.o.visible = true; on.items = p.items; const S = []; for (const it of on.items) { const b = it.c[2] - it.t.h[2], f = C.floor(it.c[0], it.c[1], b + .3, .7); if (f) { it.z0 = b; if (abs(f.z - b) < .07 && it.t.h[2] > .1) S.push({ it, z: f.z }); } } p.w.shade(S); }
     this.map.sky.sun.shadow.needsUpdate = true; return on;
   }
   close(z, keep = false) { const on = z.on; if (!on) return; if (!keep) on.own?.off(); if (on.h) this.cut.remove(on.h); z.on = null; return on; }
-  reset() { for (const r of this.rides) for (const w of r.W) w.off(); this.rides = []; for (const z of this.Z) { this.close(z); z.dead = false; } }
+  reset() { this.gen++; for (const r of this.rides) for (const w of r.W) w.off(); this.rides = []; for (const z of this.Z) { this.close(z); z.dead = false; } }
 
   // ── 棟が崩れるとき: 室内の物を、すぐ下の床の板にのせる。床が落ちきるか砕けたら、板から離れて転がり、がれきの山の上で止まる
   ride(name, j, fall) {
-    const Z = this.Z.filter(z => z.b === name); if (!Z.length) return; const S = j.P.filter(P => P.kind === 'slab' && P.S.length), r = { j, fall, W: [], L: [] };
+    const E = U.uEye.value, A_ = this.Z.filter(z => z.b === name); let bud = this.low ? 700 : 2200; const Z = A_.filter(z => this.ok(z)).sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0) || abs(a.z[0] - E.z) - abs(b.z[0] - E.z)).filter(z => z.on || (bud -= z.items.length + 90) > 0); /* 高い棟では、カメラに近い階から順に、室内の物の数の上限まで */ for (const z of A_) if (!Z.includes(z)) { z.dead = true; z.pre?.w.off(); z.pre = null; } if (!Z.length) return; const S = j.P.filter(P => P.kind === 'slab' && P.S.length), r = { j, fall, W: [], L: [] };
     for (const z of Z) { const on = this.open(z), own = on.own; const G = [];
       // 動かない物は 2.4 m のます目に切り分け、1 つずつの塊として扱う
-      if (z.st >= 0) { const m = this.mesh(z.st), K = new Map(); for (let t = 0; t < m.I.length; t += 3) { const a = m.I[t] * 3, b = m.I[t + 1] * 3, c = m.I[t + 2] * 3, k = [0, 1, 2].map(i => floor((m.P[a + i] + m.P[b + i] + m.P[c + i]) / (i > 1 ? 6 : 7.2))).join(); let q = K.get(k); if (!q) K.set(k, q = []); q.push(t); }
+      if (z.st >= 0) { const m = this.mesh(z.b, z.st), K = new Map(); for (let t = 0; t < m.I.length; t += 3) { const a = m.I[t] * 3, b = m.I[t + 1] * 3, c = m.I[t + 2] * 3, k = [0, 1, 2].map(i => floor((m.P[a + i] + m.P[b + i] + m.P[c + i]) / (i > 1 ? 6 : 7.2))).join(); let q = K.get(k); if (!q) K.set(k, q = []); q.push(t); }
         for (const T_ of K.values()) { const ix = new Map(), I = []; for (const t of T_) for (let e = 0; e < 3; e++) { const i = m.I[t + e]; if (!ix.has(i)) ix.set(i, ix.size); I.push(ix.get(i)); } const n = ix.size, P = new Float32Array(n * 3), N = new Int8Array(n * 3), V = new Float32Array(n * 2), M = new Uint16Array(n), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
           for (const [i, k] of ix) { for (let e = 0; e < 3; e++) { const p = P[k * 3 + e] = m.P[i * 3 + e]; N[k * 3 + e] = m.N[i * 3 + e]; lo[e] = min(lo[e], p); hi[e] = max(hi[e], p); } V[k * 2] = m.V[i * 2]; V[k * 2 + 1] = m.V[i * 2 + 1]; M[k] = m.M[i]; }
           const c = lo.map((v, e) => (v + hi[e]) / 2), h = lo.map((v, e) => (hi[e] - v) / 2); if (hypot(...h) < .05) continue; G.push({ P, N, V, M, I, c, h, a: 0 }); } }

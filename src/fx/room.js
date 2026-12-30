@@ -231,7 +231,9 @@ export class Rooms {
   within(x, y, z, m = 0, F = null) { for (const q of this.zone) { if (q.F === F || z < q.z0 || z > q.z1) continue; const u = x * q.F.t[0] + y * q.F.t[1], v = x * q.F.b[0] + y * q.F.b[1] + q.F.w;
     if (u > q.a - m && u < q.b + m && v > q.f - m && v < q.d + m) return q; } return null; }
   // 窓 p（面の向き n）の奥に、もう部屋があるか。同じ向きの面なら幅で、わきや裏の面なら、部屋の広さで見る
-  covers(p, n = null) { return this.zone.some(z => { const u = p[0] * z.F.t[0] + p[1] * z.F.t[1], v = p[0] * z.F.b[0] + p[1] * z.F.b[1] + z.F.w, k = n && abs(n[0] * z.F.n[0] + n[1] * z.F.n[1]) < .7,
+  covers(p, n = null) { if (n && this.inside) { const I = this.inside, q = I.find(p[0] - n[0] * .6, p[1] - n[1] * .6, p[2]) || I.find(p[0] + n[0] * .6, p[1] + n[1] * .6, p[2]);      /* 本物の室内が置いてある所と、室内を作り込んだ棟の区画の外（外廊下など）は、奥がそのまま見える */
+      if (q ? q.on : I.Z.some(z => z.on && I.gap(z, { x: p[0], y: p[1] }) < 6 && p[2] > z.z[0] - 1 && p[2] < z.z[1] + 1)) return true; }
+    return this.zone.some(z => { const u = p[0] * z.F.t[0] + p[1] * z.F.t[1], v = p[0] * z.F.b[0] + p[1] * z.F.b[1] + z.F.w, k = n && abs(n[0] * z.F.n[0] + n[1] * z.F.n[1]) < .7,
     m = k ? .8 : -.1; return p[2] > z.z0 && p[2] < z.z1 && u > z.a - m && u < z.b + m && (k ? v > z.f - .3 && v < z.d + .8 : v > -1.3 && v < 2.4 || abs(v - z.d) < 1); }); }
   // 窓の外はどちら側か: 屋根の下が長く続く側を、中とみなす。→ 外向きの面の向き | null（どちらも外）
   side(c, n) { const q = s => [.8, 2, 3.5, 5].reduce((k, d) => k + this.roofed(c[0] - n[0] * s * d, c[1] - n[1] * s * d, c[2] + .1, 40), 0), a = q(1), b = q(-1);
@@ -260,7 +262,8 @@ export class Rooms {
     // 本物の室内がある所では、それを置く。区画が mix（家具の足りない食堂・図書館）なら、計算の部屋も続けて作り、空いている所だけを補う
     let mix = null; if (this.inside) { const I = this.inside, S = new Set(), Lz = flat ? [p[2], p[2] - r * .7, p[2] + r * .7] : [p[2] - .8, p[2] - 2, p[2] - 3.5, p[2] - 5];
       for (const d of flat ? [.7, 1.3, 2.2, 3.4] : [0]) for (const z of Lz) { const q = I.find(p[0] - nh[0] * d, p[1] - nh[1] * d, z); if (q) S.add(q); }
-      if (S.size) { let made = 0, real = false; for (const q of S) { made += this.real(q, F, up, p, r, flat); if (q.mix) mix = q; else real = true; } if (real) { this.light(); return { made, levels: [...S].map(q => q.z[0]), ms: performance.now() - t0, real: true }; } } } this.mix = mix;
+      if (S.size) { let made = 0, real = false; for (const q of S) { made += this.real(q, F, up, p, r, flat); if (q.mix) mix = q; else real = true; } if (real) { this.light(); return { made, levels: [...S].map(q => q.z[0]), ms: performance.now() - t0, real: true }; } }
+      const near = { x: p[0] - nh[0] * 1.2, y: p[1] - nh[1] * 1.2 }; const at = pr || this.part(near.x, near.y, flat ? p[2] : p[2] - .8, true) || this.part(p[0], p[1], p[2], true) || this.part(p[0] + nh[0], p[1] + nh[1], p[2], true); if (!mix && (!at || I.names.has(at.name))) return null; } this.mix = mix;      // 室内を作り込んだ棟では、区画の無い所（中庭・外廊下・屋根裏）に部屋を作らない
     // 壁の厚み: 中が 1 m より広く空く所まで進む
     const D3 = [b, t, [-t[0], -t[1], 0]], thru = (v, z) => { let q = v; for (let k = 0; k < 6; k++) { const x = F.X(up, q), h = this.far([x[0], x[1], z], b, 1.1); if (!h.hit) break; q += h.t + .012; }
       return q; }, vq = flat ? thru(.012, p[2]) + .438 : 4, Q = F.X(up, vq); if (flat && !this.shut(Q, p[2] + .1, D3)) return null;
@@ -292,6 +295,7 @@ export class Rooms {
     for (const d of f ? [.3, .7, 1.3, 2.2, 3.4] : [.8, 2, 3.5, 5]) { const z = f ? I.find(p[0] - n[0] * d, p[1] - n[1] * d, p[2]) : I.find(p[0], p[1], p[2] - d); if (z && !z.dead) return z; } return null; }
   // 本物の室内の 1 区画を置き、家具を爆風の相手（cell）にする。穴ごとに、光の入る範囲も足す
   real(z, F, up, p, r, flat = true) {
+    if (!this.inside.ok(z)) { const g = this.inside.gen; this.inside.fetch(z.b).then(k => { if (k && !z.dead && g === this.inside.gen && !this.gone?.some(b => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3])) { this.real(z, F, up, p, r, flat); this.light(); } }); return 0; }      // まだ読んでいない棟は、読めしだい置く
     const nw = !z.on, on = this.inside.open(z), key = 'inside:' + z.id, C = F.X(up, 0), dx = z.c[0] - C[0], dy = z.c[1] - C[1], cu = dx * F.t[0] + dy * F.t[1], cv = dx * F.b[0] + dy * F.b[1],
       e = d => z.R || abs(z.h[0] * (z.cs[0] * d[0] + z.cs[1] * d[1])) + abs(z.h[1] * (-z.cs[1] * d[0] + z.cs[0] * d[1])), hu = e(F.t), hv = e(F.b), z0 = z.z[0], ch = z.ch, s = { k: 0, z0, z1: z.z[1] };
     let c = this.done.get(key); if (!c) { c = { k: 0, a: up - 5, e: up + 5, m: up, rn: [0, .55, 0], z0, zc: z0 + ch + .3, zu: z.z[1], F, s, key, items: on.items, lamps: [], lit: true, back: () => 99, lite: false, paper: 16, real: z }; for (const it of on.items) it.cell = c; this.done.set(key, c); }
@@ -473,12 +477,12 @@ export class Rooms {
 
   // ── 光: 部屋に入る空の光と、点いている灯りを、面の材質（uber.js の uRm…）へ渡す
   light() {
-    if (!U.uRmN) return; const Zs = this.soft.length ? [...this.zone, ...this.soft] : this.zone, eye = U.uEye.value, n = min(8, Zs.length),
-      L = Zs.length > 8 ? [...Zs].sort((p, q) => hypot(p.c[0] - eye.x, p.c[1] - eye.y, p.c[2] - eye.z) - hypot(q.c[0] - eye.x, q.c[1] - eye.y, q.c[2] - eye.z)).slice(0, 8) : Zs; U.uRmN.value = n;
+    if (!U.uRmN) return; const Zs = this.soft.length ? [...this.zone, ...this.soft] : this.zone, eye = U.uEye.value, n = min(12, Zs.length),
+      L = Zs.length > 12 ? [...Zs].sort((p, q) => hypot(p.c[0] - eye.x, p.c[1] - eye.y, p.c[2] - eye.z) - hypot(q.c[0] - eye.x, q.c[1] - eye.y, q.c[2] - eye.z)).slice(0, 12) : Zs; U.uRmN.value = n;
     const lo = [1e6, 1e6, 1e6], hi = [-1e6, -1e6, -1e6]; for (let i = 0; i < n; i++) { const z = L[i], u0 = z.c[0] * z.F.t[0] + z.c[1] * z.F.t[1]; U.uRmC.value[i].set(z.c[0], z.c[1], z.c[2], z.R); U.uRmA.value[i].set(z.F.b[0], z.F.b[1], z.z0, z.z1);
       U.uRmB.value[i].set(z.a - u0, z.b - u0, z.d, z.real && !z.real.mix ? -z.w : z.w); let k = 0, m = 0; for (let e = 0; e < 3; e++) { const t = e < 2 ? z.F.t[e] : 0, b = e < 2 ? z.F.b[e] : 0, c = z.c[e]; /* 部屋を囲む箱（外の壁の手前 2.5 m まで）*/ for (const u of [z.a - u0, z.b - u0]) for (const v of [-2.6, z.d]) { const x = e < 2 ? c + t * u + b * v : 0; lo[e] = min(lo[e], e < 2 ? x : z.z0 - 2.6); hi[e] = max(hi[e], e < 2 ? x : z.z1); } }
       for (const c of this.done.values()) if (c.s.z0 === z.s.z0 && c.F === z.F && c.m > z.a && c.m < z.b) for (const l of c.lamps) { k += l.k * (.55 + .9 * c.rn[1]); m++; }
-      const y = z.real ? z.y * (U.uLamp.value > .5 ? 1.1 : 2.6) : m ? k / m : 0, d = U.uLamp.value > .5 ? .013 : .05; /* 部屋ごとの明るさの違い（.55〜1.45）は、窓の中の部屋の計算と同じ */ U.uRmL.value[i].set(d * y, d * .95 * y, d * .86 * y, z.open ? -z.ch : z.ch); }
+      const y = z.real ? z.y * (U.uLamp.value > .5 ? 1.1 : 4.0) : m ? k / m : 0, d = U.uLamp.value > .5 ? .013 : .05; /* 部屋ごとの明るさの違い（.55〜1.45）は、窓の中の部屋の計算と同じ */ U.uRmL.value[i].set(d * y, d * .95 * y, d * .86 * y, z.open ? -z.ch : z.ch); }
     U.uRmLo?.value.set(...lo); U.uRmHi?.value.set(...hi);
   }
   // 爆発: 家具を飛ばし、紙を舞わせ、灯りを壊す。p = 壁の点、n = 外向き。out = 外へ吹き出す割合
