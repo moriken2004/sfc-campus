@@ -62,7 +62,7 @@ addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep
   if (e.code === 'KeyV') P.third = !P.third; if (e.code === 'Space') e.preventDefault(); hot(e.code); }); addEventListener('keyup', e => { keys[e.code] = 0; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (ride) ride.gun = false; });
 const cv = R.domElement; let drag = 0, tap = null, nolock = !cv.requestPointerLock; const turn = (dx, dy) => { P.yaw -= dx * .0024; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * .0024));
-  }, ndc = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
+  }, ndc = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2]; };
 cv.addEventListener('pointerdown', e => {
   const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); else if (e.button === 2 && ride?.arms) ride.gun = true; return; }                                     // 視点をつかんでいる間のクリックで発動
   // 指では、たたいた所へ。マウスも、演出を選んであれば、押した所へ発動し、引くと見回す（選んでいなければ、視点をつかむ）。光線は押さえたまま動かすとなぞる
@@ -186,7 +186,9 @@ let rec = null; $('#rec').addEventListener('click', e => {
 });
 
 // ── 季節・天気・時刻
-function size() { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', size); size();
+// 描く大きさは、画面に出ている枠（canvas）の実際の大きさに合わせる。innerHeight は、アドレスバーの出し入れや回転の直後に枠とずれることがあり、それで決めると絵が縦に伸びる
+let sw = 0, sh = 0; function size() { const w = cv.clientWidth || innerWidth, h = cv.clientHeight || innerHeight; if (w === sw && h === sh) return; sw = w; sh = h; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+{ const late = () => { size(); setTimeout(size, 120); setTimeout(size, 600); }; for (const [o, k] of [[window, 'resize'], [window, 'orientationchange'], [window, 'pageshow'], [window.visualViewport, 'resize']]) o?.addEventListener(k, late); if (window.ResizeObserver) new ResizeObserver(size).observe(cv); size(); }
 const people = () => { $('#who').innerHTML = Object.keys(LOOKS).map((k, i) => `<button data-w="${k}" aria-label="${k[0] === 'f' ? '女子学生' : '男子学生'} ${i % 3 + 1}" aria-pressed="${k === who}">${icon(k, st.season !== 'summer')}</button>`).join(''); };
 $('#who').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (!b || b.dataset.w === who) return; who = b.dataset.w; try { localStorage.sfcWho = who; } catch { } people(); body(); });
 async function apply() { await map.set(st); people(); $$('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(st[b.dataset.k]) === b.dataset.v)); $('#hour').value = st.hour;
@@ -216,7 +218,7 @@ $('#c').addEventListener('webglcontextrestored', () => location.reload());      
 const feet = window.feet = new Steps(map, S);      // 足音
 // 乗っている人の体と、画面の数字・照準
 const PR_ = { p: P.p, v: new T.Vector3(), yaw: 0, pitch: 0, on: true, fly: false, down: 0, third: true, r: .32, h: 1.72 }, body_ = dt => { const see = !!ride.sp.seat && !loading && av !== doll && P.third; av.visible = see; if (see) { PR_.yaw = ride.yaw; PR_.seat = ride.rider(av); av.update(dt, PR_, cam); } };
-const hv = new T.Vector3(); let hudT = 0; const hud = () => { if (!ride?.on) return; if (ride.arms) { const a = ride.sight(), g = $('#pip'); hv.set(...a.p).project(cam); const ok = hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2; g.style.opacity = ok ? 1 : 0; if (ok) g.style.transform = `translate(${(hv.x * .5 + .5) * innerWidth}px,${(.5 - hv.y * .5) * innerHeight}px)`; $('#cool').style.transform = `scaleX(${1 - Math.min(1, ride.cool / (ride.k === 'tank' ? 3.4 : .7))})`; } if ((hudT = (hudT + 1) % 6)) return; $('#kmh').textContent = Math.round(Math.hypot(ride.v.x, ride.v.y) * 3.6); $('#alt').textContent = ride.sp.air ? Math.max(0, Math.round(ride.agl)) + ' m' : ''; };
+const hv = new T.Vector3(); let hudT = 0; const hud = () => { if (!ride?.on) return; if (ride.arms) { const a = ride.sight(), g = $('#pip'); hv.set(...a.p).project(cam); const ok = hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2; g.style.opacity = ok ? 1 : 0; if (ok) g.style.transform = `translate(${(hv.x * .5 + .5) * sw}px,${(.5 - hv.y * .5) * sh}px)`; $('#cool').style.transform = `scaleX(${1 - Math.min(1, ride.cool / (ride.k === 'tank' ? 3.4 : .7))})`; } if ((hudT = (hudT + 1) % 6)) return; $('#kmh').textContent = Math.round(Math.hypot(ride.v.x, ride.v.y) * 3.6); $('#alt').textContent = ride.sp.air ? Math.max(0, Math.round(ride.agl)) + ' m' : ''; };
 const sim = dt => { const s = show ? show.tick(dt) : dt; if (ride?.on) { ride.step(dt); if (ride.on) { ride.look(dt); body_(dt); } else look(dt); } else { step(P.down ? s : dt); ride?.rest(dt); look(P.down ? s : dt); } if (hold?.run) hold.run.aim(aim(...hold.at)); if (show) show.update(s, dt); if (!ride?.on) feet.update(P.down ? s : dt, P, av === doll ? null : av, cam); hud();/*カモ*/ duck(s, dt);/*カモここまで*/ return s; };
 // 手前の描く限り(near)を、まわりの空き具合で 3 段に切り替える。12 cm のまま遠くを見ると、奥行きの細かさが足りず、ほとんど重なった 2 枚の面（壁と窓の裏など）が 1 コマごとに入れ替わってちらつく
 // 少しずつ変えると、変えること自体でちらつくので、段にする。撮影の道具からは window.nearLock で止められる
