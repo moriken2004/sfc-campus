@@ -12,13 +12,14 @@ const view = m0 => {
     q = put(q, 'float gV0;', `float gV0; uniform float uVwN; uniform vec4 uVwA[${NZ}], uVwB[${NZ}]; float gVw=0., gVt=0., gVf=0.;
 float viewIn(vec3 p){ for(int i=0;i<${NZ};i++){ if(float(i)>=uVwN) break; vec4 A=uVwA[i], B=uVwB[i]; if(p.z<B.z||p.z>B.w) continue; vec2 d=p.xy-A.xy; vec2 q=vec2(d.x*A.z+d.y*A.w,-d.x*A.w+d.y*A.z); if(B.y<0.?length(q)<B.x:(abs(q.x)<B.x&&abs(q.y)<B.y)) return 1.; } return 0.; }`);
     q = put(q, 'gE+=inn*.88*(1.-b.w);', 'gVw=viewIn(wp-n*.6); gVt=b.w; gE+=inn*.88*(1.-b.w)*(1.-gVw);');
+    q = put(q, 'F_=.11+.89*c_;', 'F_=(.11+.89*c_)*mix(1.,mix(.4,1.,smoothstep(2.,12.,length(vViewPosition))),gVw);');      // 近づくほど空の映り込みを弱める（窓の前に立つと、自分の影で中がよく見えるのと同じ）
     q = put(q, 'totalEmissiveRadiance*=1.-F_;', 'totalEmissiveRadiance*=1.-F_; gVf=F_;');
     q = put(q, '#include <opaque_fragment>', 'diffuseColor.a=1.-gVw*(1.-gVf)*.86*(1.-gVt);\n#include <opaque_fragment>'); s.fragmentShader = q; };
   m.customProgramCacheKey = () => k() + 'view'; return m;
 };
 
 export class Peek {
-  constructor(show) { this.show = show; this.R = show.rooms; this.I = show.rooms.inside; this.map = show.map; this.on = []; this.k = 0; this.max = show.low ? 2 : 5; this.I.low = !!show.low; this.done = new Map(); this.busy = false; this.names = this.I.names;
+  constructor(show) { this.show = show; this.R = show.rooms; this.I = show.rooms.inside; this.map = show.map; this.on = []; this.k = 0; this.max = show.low ? 3 : 5; this.I.low = !!show.low; this.done = new Map(); this.busy = false; this.names = this.I.names;
     this.map.inRoom = p => this.I.Z.find(z => !z.dead && !z.blind && this.dist(z, p) <= 0); }      // その点をふくむ室内の区画（ground.js と game.js が、床の置かれる前に使う）
   dist(z, e) { const dx = e.x - z.c[0], dy = e.y - z.c[1], u = abs(dx * z.cs[0] + dy * z.cs[1]), v = abs(-dx * z.cs[1] + dy * z.cs[0]), dz = max(0, z.z[0] - e.z, e.z - z.z[1]); return hypot(z.R ? max(0, hypot(u, v) - z.R) : hypot(max(0, u - z.h[0]), max(0, v - z.h[1])), dz * 1.5); }
   // 窓のある向き（まん中から外へ、ガラスに当たるまで見る）
