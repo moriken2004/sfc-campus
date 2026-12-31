@@ -541,12 +541,13 @@ export class Rooms {
       s.it.m.copy(mx(s.o.x, s.o.y, s.o.z, 0, 0, s.z).multiply(mx(0, 0, 0, 0, s.a, 0)).multiply(new T.Matrix4().makeTranslation(h, 0, -.05))); } this.kit.set(s.it); ch = true;
       if (s.t > 9 && abs(s.w) < .02) s.done = true; }
     if (this.inside) { this.inside.step(dt); if ((this.tk = (this.tk || 0) + 1) % 15 === 0) { const z = this.inside.near(U.uEye.value); if (z) this.inside.prep(z); } } for (const z of [...this.zone, ...this.soft]) if (z.bad && z.t !== 9) { z.t = min(9, (z.t || 0) + dt); const e = 1 - z.bad; z.y = z.t > 2.4 ? (z.t = 9, e) : fr(sin(floor(z.t * 13) * 12.9 + z.a) * 4375.5) > .45 ? 1 : e * .3; } // 灯りがちらついて、一部が消える
-    const G = this.glow; let n = 0; for (const l of this.lamps) {
+    // 灯りが多いときは 3 コマに 1 回だけ送り直す（ちらつきは 1 秒に 13 回なので、見た目は同じ）
+    this.ld = (this.ld || 0) + dt; if (this.lamps.length < 200 || (this.lq = (this.lq || 0) + 1) % 3 === 0) { const G = this.glow, dt = this.ld, GM = G.instanceMatrix.array; this.ld = 0; let n = 0; if (!G.instanceColor) G.setColorAt(0, new T.Color(1, 1, 1)); const GC = G.instanceColor.array; for (const l of this.lamps) {
       let k = l.on ? 1 : 0; if (l.bad) { l.t += dt; const x = l.t * 13 + l.seed;
       k = l.t > l.life ? (l.bad === 2 ? 0 : l.on ? 1 : 0) : (fr(sin(floor(x) * 12.9 + l.seed) * 4375.5) > .52 ? 1 : .04) * (l.on || U.uLamp.value > .5 ? 1 : .8);
       if (l.bad === 2 && l.t < l.life && k > .5 && l.k < .5 && fr(x * 7.3) < .55) { const e = l.it.m.elements; this.emit('spark', { p: [e[12], e[13], e[14]], n: [0, 0, -1], k: .6 }); } } l.k = k;
-      if (k > .02 && l.it.live) { G.instanceMatrix.array.set(new T.Matrix4().copy(l.it.m).multiply(new T.Matrix4().makeTranslation(0, 0, -.036)).elements, n * 16);
-      G.setColorAt(n, new T.Color(k * day, k * day * .96, k * day * .88)); n++; } } G.count = n; G.visible = n > 0; if (n) { G.instanceMatrix.needsUpdate = true; G.instanceColor.needsUpdate = true; }
+      if (k > .02 && l.it.live) { const e = l.it.m.elements, o = n * 16; GM.set(e, o); for (let i = 0; i < 3; i++) GM[o + 12 + i] -= e[8 + i] * .036;
+      GC[n * 3] = k * day; GC[n * 3 + 1] = k * day * .96; GC[n * 3 + 2] = k * day * .88; n++; } } G.count = n; G.visible = n > 0; if (n) { G.instanceMatrix.needsUpdate = true; G.instanceColor.needsUpdate = true; } }
       if (this.zone.length || this.soft.length) this.light(); if (ch) this.kit.flush();
   }
   // 棟まるごとの床（崩壊の前に呼ぶ）。いまは階ごとの床の表だけを返し、塊は collapse.js が作る

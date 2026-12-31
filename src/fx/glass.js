@@ -230,7 +230,7 @@ export class Glass {
     if (w.rm) S.dt = true; w.rm = null;
   }
   // その場所の床の高さの並び（上から）。0.7 m のます目ごとに覚えておく
-  floors(x, y, z, zg = -1e9) { if (!this.fl || this.t - this.flt > .4) { this.fl = new Map(); this.flt = this.t; }
+  floors(x, y, z, zg = -1e9) { if (!this.fl || this.t - this.flt > (this.Q.length > 300 ? 1.6 : .4)) { this.fl = new Map(); this.flt = this.t; }
     const k = ((round(x / .7) + 4096) * 8192 + round(y / .7) + 4096) * 64 + (round(z / 3) & 63); let L = this.fl.get(k); if (L) return L; L = [];
     for (let i = 0, a = z; i < 5; i++) { const f = this.map.col.floor(x, y, a, 90); if (!f) break; L.push(f.z); if (f.z < zg + .6) break; a = f.z - .15; } this.fl.set(k, L); return L; }
   // p から v で飛んだ物が、道すじの途中で初めて当たる床（ベランダ・ひさし・地面）。D = 横の速さが弱まる時間（秒）、ex = 着く所をもう 1 度確かめる。→ [高さ, 秒]
@@ -298,7 +298,7 @@ export class Glass {
       if (stay) { const f = S.frag(p, REST, [0, 0, 0], 0, [1, 0, 0], 0, n, false); S.poly(L, X, n, f, 0); (w.rm ||= []).push(f); continue; }
       const d = [w.sh.t[0] * (a - cx) + w.sh.v[0] * (b - cy), w.sh.t[1] * (a - cx) + w.sh.v[1] * (b - cy), w.sh.t[2] * (a - cx) + w.sh.v[2] * (b - cy)],
         s = spd(d.map(v => v / (r + .15)), clamp(1.25 - ar * 1.5, .5, 1.25)), late = k === 2 ? q() * q() * .5 : r * .012 + q() * .02,
-        [zf, tl] = s.o ? this.fall(p, s.v, 1.6, dc < 80, z0) : inside(p, s.v, 1.6), th = q() * 6.28, z = q() * 2 - 1, c = Math.sqrt(1 - z * z), big = ar > .004 && s.o && dc < 70;
+        [zf, tl] = s.o ? this.fall(p, s.v, 1.6, dc < (this.Q.length > 300 ? 35 : 80), z0) : inside(p, s.v, 1.6), th = q() * 6.28, z = q() * 2 - 1, c = Math.sqrt(1 - z * z), big = ar > .004 && s.o && dc < 70;
       const f = S.frag(p, now + late, s.v, tl, [cos(th) * c, sin(th) * c, z], (2 + q() * 9) * (q() < .5 ? -1 : 1) * (1.2 - min(.9, ar * 3)), n, big); if (f < 0) break; S.poly(L, X, n, f, 0);
         this.end = max(this.end || 0, now + late + tl);
       if (big) { const e = 1.6 * (1 - exp(-tl / 1.6)), g = [p[0] + s.v[0] * e, p[1] + s.v[1] * e, zf + .01], N = round(clamp(ar * 90, 2, lod ? 4 : 9));
@@ -316,7 +316,7 @@ export class Glass {
     // 止まった所から、落ちてきた続きとして動かす（始まりの時刻をずらし、落ち終わりを延ばす）
     const again = (z0, vz, tl, zf) => (vz + Math.sqrt(max(0, vz * vz + 19.62 * (z0 - zf)))) / 9.81;
     // ひと回りして何も落ちなければ、見る数を減らす
-    const M = (this.idle = (this.idle || 0) + 1) > 90 ? 24 : 160; for (let k = min(S.n, M); k--;) { const i = (this.si = ((this.si || 0) + 1) % S.n) * 16, tl = F[i + 7]; if (F[i + 15] > .5 || F[i + 3] >= REST || T_ < F[i + 3] + tl + .05) continue;
+    const M = (this.idle = (this.idle || 0) + 1) > 90 ? 24 : this.Q.length > 300 || S.n > 3000 ? 48 : 160; for (let k = min(S.n, M); k--;) { const i = (this.si = ((this.si || 0) + 1) % S.n) * 16, tl = F[i + 7]; if (F[i + 15] > .5 || F[i + 3] >= REST || T_ < F[i + 3] + tl + .05) continue;
       const e = 1.6 * (1 - exp(-tl / 1.6)), zf = low(F[i] + F[i + 4] * e, F[i + 1] + F[i + 5] * e, F[i + 2] + F[i + 6] * tl - 4.905 * tl * tl); if (zf === null) continue; this.idle = 0; const tn = again(F[i + 2], F[i + 6], tl, zf); F[i + 3] = T_ - tl; F[i + 7] = tn; this.end = max(this.end || 0, T_ - tl + tn); S.dt = true; }
     const a = B.iA.array, b = B.iB.array, n = min(B.n, CR); for (let k = min(n, M); k--;) { const i = (this.ci = ((this.ci || 0) + 1) % n) * 4, tl = b[i + 3]; if (T_ < a[i + 3] + tl + .6) continue;
       const e = .9 * (1 - exp(-tl / .9)), zf = low(a[i] + b[i] * e, a[i + 1] + b[i + 1] * e, a[i + 2] + b[i + 2] * tl - 4.905 * tl * tl); if (zf === null) continue; this.idle = 0; const tn = again(a[i + 2], b[i + 2], tl, zf); a[i + 3] = T_ - tl; b[i + 3] = tn; this.end = max(this.end || 0, T_ - tl + tn); B.dt = true; }

@@ -7,8 +7,9 @@ import * as R from '../../lib/rapier/rapier.es.js';
 import { U, uber, pieceDepth } from '../uber.js';
 import { Out, rng, noise } from './cutwork.js';
 
-const { min, max, abs, floor, ceil, round, hypot, PI, sin, cos, exp, sqrt } = Math, clamp = (x, a, b) => min(b, max(a, x)), H = 1 / 60, G = 9.81, W_ = .8, LIM = 250, LIVE = 260,
+const { min, max, abs, floor, ceil, round, hypot, PI, sin, cos, exp, sqrt } = Math, clamp = (x, a, b) => min(b, max(a, x)), H0 = 1 / 60, G = 9.81, W_ = .8, LIM = 250, LIVE = 260,
   sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+let H = H0;      // 今の時間の刻み（秒）
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const kindOf = (m, r) => /wood|plank|deck_w/.test(m) ? 'wood' : /brick/.test(m) ? 'brick' : /steel|alu|galv|iron|rail|inox|metal|rod/.test(m) ||
   /^(rail|louver|frame|pipe|equip|tank|steel|fence)$/.test(r) ? 'steel' : /plaster|ceil|board/.test(m) || r === 'interior' ? 'plaster' : 'conc';
@@ -537,15 +538,15 @@ export class Collapse {
 
   // ── 5. 1 コマ
   update(dt) {
-    // 何棟も同時に崩れるときは、1 コマの計算の合計を約 13 ms に収める。足りない分だけ、時間の進みをゆっくりにする（コマは滑らかなまま）
-    const L = [...this.J.values()].filter(j => j.st === 'run'), many = L.length > 1, d = min(dt, .05), need = L.reduce((a, j) => a + (j.ms || 4), 0) * d / H, sl = many ? max(.22, min(1, 13 / max(need, 1e-6))) : 1; this.fr = (this.fr || 0) + 1;
+    // 何棟も同時に崩れるときは、1 コマの計算の合計を約 11 ms に収める。まず時間の刻みを 1/30 秒に粗くし（間はなめらかにつなぐ）、それでも足りない分だけ、時間の進みをゆっくりにする
+    const L = [...this.J.values()].filter(j => j.st === 'run'), many = L.length > 1, d = min(dt, .05), w0 = L.reduce((a, j) => a + (j.ms || 4), 0) * d / H0; this.co = many && w0 > (this.co ? 6 : 10); H = this.co ? 1 / 30 : H0; const sl = many ? max(.22, min(1, 11 / max(w0 * H0 / H, 1e-6))) : 1; this.fr = (this.fr || 0) + 1;
     for (const j of this.J.values()) {
       if (j.gen) { const t0 = performance.now(); do { if (j.gen.next().done) { j.gen = null; break; } } while (performance.now() - t0 < (j.go ? 16 : 8)); } if (j.st === 'ready' && j.go) this.stage(j);
-        if (j.st !== 'run') continue; if (j.kl < j.src.length) { const C = this.map.col, e = min(j.src.length, j.kl + 3500); while (j.kl < e) C.kill(j.src[j.kl++]); } j.acc += d * sl; let n = 0;
-        const t1 = performance.now(), m = many ? max(1, min(3, floor(13 / (L.length * max(j.ms || 4, .5))))) : (j.ms || 0) > 9 ? 1 : 2; while (j.st === 'run' && j.acc >= H - 1e-6 && n < m) { j.acc -= H; n++; this.sub(j); }
+        if (j.st !== 'run') continue; if (j.h !== H) { j.acc *= H / (j.h || H); j.h = H; j.w.timestep = H; } if (j.kl < j.src.length) { const C = this.map.col, e = min(j.src.length, j.kl + 3500); while (j.kl < e) C.kill(j.src[j.kl++]); } j.acc += d * sl; let n = 0;
+        const t1 = performance.now(), m = many ? max(1, min(3, floor(11 / (L.length * max(j.ms || 4, .5))))) : (j.ms || 0) > 9 ? 1 : 2; while (j.st === 'run' && j.acc >= H - 1e-6 && n < m) { j.acc -= H; n++; this.sub(j); }
         if (n) j.ms = (j.ms || 0) * .8 + .2 * (performance.now() - t1) / n; if (n === m) j.acc = min(j.acc, H * .999); this.draw(j, j.acc / H); if ((j.fh = (j.fh || 0) + 1) % 5 === 1) this.relieve(j);
         j.chips.step(n * H); if (many ? this.fr % 4 === 0 : (j.fr = (j.fr || 0) + 1) & 1) this.map.sky.sun.shadow.needsUpdate = true;
-    }
+    } H = H0;
   }
   sub(j) {
     j.t += H; const t = j.t, g = j.go, w = j.w, q = j.q; while (j.ev.length && j.ev[0][0] <= t) j.ev.shift()[1]();

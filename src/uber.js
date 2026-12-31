@@ -111,6 +111,11 @@ vec2 topUV(vec2 p){ return (p-uTopBox.xy)/uTopBox.zw; }
 // 真上から見た面の高さと比べ、空が見えるか（雨・雪が当たるか）を返す
 float openSky(vec3 p){ vec2 t=topUV(p.xy); if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return 1.; vec2 e=vec2(.42)/uTopBox.zw; float h=min(texture2D(uTop,t).r,min(min(texture2D(uTop,t+vec2(e.x,0.)).r,texture2D(uTop,t-vec2(e.x,0.)).r),min(texture2D(uTop,t+vec2(0.,e.y)).r,texture2D(uTop,t-vec2(0.,e.y)).r))); return smoothstep(.65,.15,h-p.z); }
 // 雪の日の道（tools/web_snow.py の地図）: x 路面が出ている割合, y 雪の汚れ, z 踏み固められた割合
+uniform float uSea;      // 1 秋、2 春（uRoad は、雪の日は車の跡、春と秋は積もった花びら・落ち葉の地図。同時には使わない）
+// 1 枚ずつの葉。s はます目の大きさ（m）、cov は覆う割合。返り値 x 覆い, y 色の乱数, z 明るさ
+vec3 leafBits(vec2 p,float s,float cov,float el){ vec3 o=vec3(0.); float px=max(length(dFdx(p)),length(dFdy(p)))/s, fr=clamp(px*2.2-.35,0.,1.);
+ if(fr<1.) for(int k=0;k<2;k++){ vec2 q=(k==0?p:mat2(.8,.6,-.6,.8)*p+.37*s)/s, i=floor(q); vec3 h=h32(i+float(k)*37.), g=h32(i*1.7+float(k)*11.+5.); if(g.x>cov*1.9) continue; float a=h.z*6.2832, c=cos(a), n=sin(a); vec2 d=q-i-(.32+.36*h.xy); d=mat2(c,-n,n,c)*d*vec2(1.,el); d.y+=d.x*d.x*(g.y-.5)*1.6; float z=.24+.12*g.z, l=length(d)/z, w=px/z; float m=smoothstep(1.+w*.5,1.-w*.5,l*(1.+.10*sin(5.*atan(d.y,d.x)+h.z*9.))); if(m>o.x) o=vec3(m,g.y,.72+.40*g.z-.22*smoothstep(.12,.0,abs(d.y)/z)); }
+ return mix(o,vec3(cov*.42,.5,.92),fr); }
 vec3 roadSn(vec3 p){ vec2 u=topUV(p.xy); if(u.x<0.||u.y<0.||u.x>1.||u.y>1.) return vec3(0.); vec2 k=texelFetch(uRoad,ivec2(u*vec2(textureSize(uRoad,0))),0).ba*255.; if(k.x<1.||abs(p.z-k.y*.25+20.)>.5) return vec3(0.);
  vec2 d=textureLod(uRoad,u,0.).rg*8.5; vec3 a=clamp((texture2D(uGrime,p.xy/2.3).rgb-vec3(0.498,0.086,0.506))*vec3(5.73,3.21,2.10),-1.,1.), b=clamp((texture2D(uGrime,p.xy/27.+.37).rgb-vec3(0.498,0.086,0.506))*vec3(5.73,3.21,2.10),-1.,1.); float f=a.g*.6+a.b*.4, wb=b.r*.35, hw=max(d.y,.3);
  // 人の道: まん中を 1 本、広い所は何本か
@@ -258,6 +263,15 @@ const SURF = /* glsl */`
 #ifdef WATER
   { float t=uTime; vec2 p=wp.xy; vec3 m1=texture2D(uGrime,p/27.+t*.0021).rgb, m2=texture2D(uGrime,p/61.-t*.0013).rgb; float wn=(.25+1.1*smoothstep(.25,.8,m1.b*.5+m2.b*.5))*(.55+.45*uWind); vec2 w=vec2(0.); float px_=max(length(dFdx(p)),length(dFdy(p))); for(int k=0;k<5;k++){ float a=float(k)*1.9+.6, f=2.3*pow(1.72,float(k)); vec2 d=vec2(cos(a),sin(a)); w+=d*cos(dot(p,d)*f+t*sqrt(9.8*f)*.55+float(k)*2.1+(m1.r-.5)*9.)*.0105*pow(.80,float(k))*clamp(1.5-f*px_*.5,0.,1.); } w*=wn; w*=mix(1.,.35,smoothstep(20.,120.,dist)); if(uRain>0.) w+=ripple(p,t)*uRain*.8*smoothstep(55.,8.,dist);/*カモ*/ vec3 dk_=vec3(0.); if(uDkOn>0.){ vec2 u_=(p-uDkBox.xy)/uDkBox.zw, b_=smoothstep(vec2(0.),vec2(.02),u_)*smoothstep(vec2(0.),vec2(.02),1.-u_); dk_=texture2D(uDkW,u_).xyz*b_.x*b_.y*step(abs(wp.z-uPoolZ),.3); w+=dk_.xy*1.6; }/*カモここまで*/ gN=normalize(vec3(w,1.)); gB=mix(vec3(.0150,.0200,.0135),vec3(.0205,.0258,.0172),m2.b); gR=.04; gVis=max(gVis,.55);/*カモ*/ if(dk_.z>.002){ float n_=(texture2D(uGrime,p*.9+t*.02).r+texture2D(uGrime,p*2.7-t*.03).g-1.)*1.7+.5, z_=min(dk_.z,1.)*.95, k_=smoothstep(1.-z_,1.35-z_,n_); gB=mix(gB,vec3(.58,.62,.62),k_*.8); gR=mix(gR,.6,k_); }/*カモここまで*/
     if(uReflOn>.5&&uReflOn<1.5&&abs(wp.z-uPoolZ)<.3){ vec3 V=normalize(cameraPosition-wp); float c0=max(dot(gN,V),0.), F=.02+.98*pow(1.-c0,5.); vec4 q=uReflM*vec4(wp,1.); vec2 uvr=q.xy/q.w+gN.xy*vec2(1.,2.2)*.55*min(1.,12./dist+.25); vec3 rf=vec3(0.); for(int k=-2;k<=2;k++) rf+=texture2D(uRefl,clamp(uvr+vec2(0.,float(k)*.0035*wn),.001,.999)).rgb*.2; gE+=rf*F; } }
+#endif
+#ifndef GLASS
+  if(uSea>.5&&uSnow<.5&&N0.z>.5){ vec2 t=topUV(wp.xy), v_=(wp.xy-vec2(-350.,-425.))/vec2(490.,700.); if(v_.x>0.&&v_.y>0.&&v_.x<1.&&v_.y<1.){ vec4 F=texture2D(uRoad,v_); if(F.g>.01){ vec2 p=wp.xy; bool sp=uSea>1.5; float n=texture2D(uGrime,p/2.7).b*.5+texture2D(uGrime,mat2(.8,.6,-.6,.8)*p/6.1).r*.5, c=F.r;
+#ifdef WATER
+    { vec2 e=vec2(.8,-.6)/uTopBox.zw; float sh=0.; for(int k=1;k<4;k++) sh=max(sh,smoothstep(.05,.2,texture2D(uTop,t+e*float(k)*.55).r-wp.z)*(1.15-.27*float(k))); vec2 q=mat2(.8,.6,-.6,.8)*p+uTime*vec2(.006,.002); float st=texture2D(uGrime,q*vec2(.05,.21)).b; c=max(F.r*.5,F.g)*(.05+.55*smoothstep(.50,.66,st)+1.1*sh); p+=uTime*vec2(.012,.004); if(!sp) c*=.5; }
+#else
+    float m=texture2D(uGrime,mat2(.96,.28,-.28,.96)*p/1.9).b, u=smoothstep(.40,.64,n*.7+m*.3); c*=(kind==4.||kind>8.5?(sp?.30:0.):1.)*(sp?mix(.05,.42,u*u):mix(.10,1.05,u*u))*smoothstep(.5,.85,N0.z);
+#endif
+    c=min(c,.92); if(c>.004){ vec3 L=sp?leafBits(p,.034,c,1.35):leafBits(p,.12,c,1.7); vec3 C=sp?mix(vec3(.70,.47,.53),vec3(.84,.72,.74),L.y):L.y<.34?mix(vec3(.17,.075,.026),vec3(.27,.13,.045),L.y*2.9):L.y<.72?mix(vec3(.34,.15,.030),vec3(.44,.25,.050),(L.y-.34)*2.6):mix(vec3(.36,.075,.020),vec3(.24,.17,.050),(L.y-.72)*3.5); gB=mix(gB,C*L.z,L.x*.95); gR=mix(gR,.8,L.x); } } } }
 #endif
   { vec2 k=burnt(wp); if(k.y>0.) gB=mix(gB,vec3(.40,.37,.32)*(.8+.4*g1.b),k.y*(1.-gSn)*smoothstep(-.1,.7,N0.z)*.85); if(k.x>0.){ gB=mix(gB,vec3(.013,.012,.011),min(1.,k.x)*.95); gR=mix(gR,.93,k.x*.8); gM*=1.-k.x; gE*=1.-k.x; } }
   diffuseColor.rgb=gB; }

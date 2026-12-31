@@ -70,10 +70,10 @@ export class Inside {
     let b = null, bd = this.low ? 60 : 95; for (const z of this.Z) { if (this.B[z.b]?.p) continue; const d = this.gap(z, e); if (d < bd) { bd = d; b = z.b; } } if (b) { this.fetch(b); return null; }
     const L = [], R = this.low ? 20 : 32, M = this.low ? 2 : 5; let q = null; for (const z of this.Z) { if (z.on || z.dead || !this.ok(z) || !z.items.length) continue; const d = this.gap(z, e) + max(0, z.z[0] - e.z, e.z - z.z[1]) * 1.5; if (z.pre) L.push([d, z]); else if (d < R && (!q || d < q[0])) q = [d, z]; }
     L.sort((a, b) => b[0] - a[0]); if (L.length && (L[0][0] > R + 25 || L.length >= M && q && L[0][0] > q[0] + 6)) { const z = L[0][1]; z.pre.w.off(); z.pre = null; L.shift(); } return q && L.length < M ? q[1] : null; }
-  open(z) {
+  open(z, lite = false) {      // lite = 崩れる棟の家具だけがほしいとき（動かない形と、足もとの影は作らない）
     if (z.on) return z.on; const p = this.prep(z, true), on = z.on = { h: null, items: [], own: null }, C = this.map.col;
-    if (z.st >= 0) { const m = this.mesh(z.b, z.st), n = new Float32Array(m.N.length); for (let i = 0; i < n.length; i++) n[i] = m.N[i] / 126; on.h = this.cut.add({ pos: m.P, nor: n, uv: m.V, mat: m.M, idx: m.I }, { tag: 'room' }); }
-    if (p) { z.pre = null; on.own = p.w; p.w.o.visible = true; on.items = p.items; const S = []; for (const it of on.items) { const b = it.c[2] - it.t.h[2], f = C.floor(it.c[0], it.c[1], b + .3, .7); if (f) { it.z0 = b; if (abs(f.z - b) < .07 && it.t.h[2] > .1) S.push({ it, z: f.z }); } } p.w.shade(S); }
+    if (z.st >= 0 && !lite) { const m = this.mesh(z.b, z.st), n = new Float32Array(m.N.length); for (let i = 0; i < n.length; i++) n[i] = m.N[i] / 126; on.h = this.cut.add({ pos: m.P, nor: n, uv: m.V, mat: m.M, idx: m.I }, { tag: 'room' }); }
+    if (p) { z.pre = null; on.own = p.w; p.w.o.visible = true; on.items = p.items; if (lite) return on; const S = []; for (const it of on.items) { const b = it.c[2] - it.t.h[2], f = C.floor(it.c[0], it.c[1], b + .3, .7); if (f) { it.z0 = b; if (abs(f.z - b) < .07 && it.t.h[2] > .1) S.push({ it, z: f.z }); } } p.w.shade(S); }
     this.map.sky.sun.shadow.needsUpdate = true; return on;
   }
   close(z, keep = false) { const on = z.on; if (!on) return; if (!keep) on.own?.off(); if (on.h) this.cut.remove(on.h); z.on = null; return on; }
@@ -81,20 +81,24 @@ export class Inside {
 
   // ── 棟が崩れるとき: 室内の物を、すぐ下の床の板にのせる。床が落ちきるか砕けたら、板から離れて転がり、がれきの山の上で止まる
   ride(name, j, fall) {
-    const E = U.uEye.value, A_ = this.Z.filter(z => z.b === name); let bud = this.low ? 700 : 2200; const Z = A_.filter(z => this.ok(z)).sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0) || abs(a.z[0] - E.z) - abs(b.z[0] - E.z)).filter(z => z.on || (bud -= z.items.length + 90) > 0); /* 高い棟では、カメラに近い階から順に、室内の物の数の上限まで */ for (const z of A_) if (!Z.includes(z)) { z.dead = true; z.pre?.w.off(); z.pre = null; } if (!Z.length) return; const S = j.P.filter(P => P.kind === 'slab' && P.S.length), r = { j, fall, W: [], L: [] };
-    for (const z of Z) { const on = this.open(z), own = on.own; const G = [];
+    const E = U.uEye.value, A_ = this.Z.filter(z => z.b === name); let bud = (this.low ? 700 : 2200) / (1 + this.rides.filter(r => r.j.w).length); const Z = A_.filter(z => this.ok(z)).sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0) || abs(a.z[0] - E.z) - abs(b.z[0] - E.z)).filter(z => z.on || (bud -= z.items.length + 90) > 0); /* 高い棟では、カメラに近い階から順に、室内の物の数の上限まで */ for (const z of A_) if (!Z.includes(z)) { z.dead = true; z.pre?.w.off(); z.pre = null; } if (!Z.length) return; const S = j.P.filter(P => P.kind === 'slab' && P.S.length).sort((a, b) => b.C[2] - a.C[2]), r = { j, fall, W: [], L: [], gen: null }; r.gen = this.load(r, Z, S); this.rides.push(r); return r;
+  }
+  // 1 区画ずつ、数コマに分けてのせる（崩れ始めの 1 コマに全部やると、画面が止まる。板が動き出すのは .9 秒より後なので、間に合う）
+  *load(r, Z, S) {
+    for (const z of Z) { if (z.dead) continue; const on = this.open(z, true), own = on.own; const G = [];
       // 動かない物は 2.4 m のます目に切り分け、1 つずつの塊として扱う
       if (z.st >= 0) { const m = this.mesh(z.b, z.st), K = new Map(); for (let t = 0; t < m.I.length; t += 3) { const a = m.I[t] * 3, b = m.I[t + 1] * 3, c = m.I[t + 2] * 3, k = [0, 1, 2].map(i => floor((m.P[a + i] + m.P[b + i] + m.P[c + i]) / (i > 1 ? 6 : 7.2))).join(); let q = K.get(k); if (!q) K.set(k, q = []); q.push(t); }
         for (const T_ of K.values()) { const ix = new Map(), I = []; for (const t of T_) for (let e = 0; e < 3; e++) { const i = m.I[t + e]; if (!ix.has(i)) ix.set(i, ix.size); I.push(ix.get(i)); } const n = ix.size, P = new Float32Array(n * 3), N = new Int8Array(n * 3), V = new Float32Array(n * 2), M = new Uint16Array(n), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
           for (const [i, k] of ix) { for (let e = 0; e < 3; e++) { const p = P[k * 3 + e] = m.P[i * 3 + e]; N[k * 3 + e] = m.N[i * 3 + e]; lo[e] = min(lo[e], p); hi[e] = max(hi[e], p); } V[k * 2] = m.V[i * 2]; V[k * 2 + 1] = m.V[i * 2 + 1]; M[k] = m.M[i]; }
           const c = lo.map((v, e) => (v + hi[e]) / 2), h = lo.map((v, e) => (hi[e] - v) / 2); if (hypot(...h) < .05) continue; G.push({ P, N, V, M, I, c, h, a: 0 }); } }
       const items = on.items.filter(i => i.live && !i.body); if (G.length) { const w = new Moving(this.map, z.id + '_s', G); r.W.push(w); G.forEach((g, i) => items.push(this.item(g, i, w, 'wall'))); } if (own) r.W.push(own); this.close(z, true);
-      for (const it of items) { let b = null, bd = 1e9; const [x, y, zz] = it.m.elements.slice(12, 15), lo = zz - it.t.h[2]; for (const P of S) { const dz = lo - P.C[2]; if (dz < -.75) continue; const dx = x - P.C[0], dy = y - P.C[1], u = max(0, abs(dx * P.e1[0] + dy * P.e1[1]) - P.H[0]), v = max(0, abs(dx * P.e2[0] + dy * P.e2[1]) - P.H[1]), d = dz + 3 * (u + v); if (d < bd) { bd = d; b = P; } }
-        const q = fr(it.row * .618 + x * .37), s = b && b.S[floor(q * b.S.length)]; r.L.push({ it, P: b, s, m0: it.m.clone(), q, st: b ? 0 : 1, v: [0, 0, 0], w: [(q - .5) * 3, (fr(q * 7) - .5) * 3, (fr(q * 13) - .5) * 2], p: new T.Vector3(x, y, zz), wait: q * .5, up: fr(q * 17.3) < (it.t.k === 'inside' ? .6 : .12), nx: q * .4 }); } }
-    for (const z of Z) z.dead = true; this.rides.push(r); return r;
+      for (const it of items) { let b = null, bd = 1e9; const [x, y, zz] = it.m.elements.slice(12, 15), lo = zz - it.t.h[2]; for (const P of S) { const dz = lo - P.C[2]; if (dz < -.75) continue; if (dz >= bd) break; const dx = x - P.C[0], dy = y - P.C[1], u = max(0, abs(dx * P.e1[0] + dy * P.e1[1]) - P.H[0]), v = max(0, abs(dx * P.e2[0] + dy * P.e2[1]) - P.H[1]), d = dz + 3 * (u + v); if (d < bd) { bd = d; b = P; } }
+        const q = fr(it.row * .618 + x * .37), s = b && b.S[floor(q * b.S.length)]; r.L.push({ it, P: b, s, m0: it.m.clone(), q, st: b ? 0 : 1, v: [0, 0, 0], w: [(q - .5) * 3, (fr(q * 7) - .5) * 3, (fr(q * 13) - .5) * 2], p: new T.Vector3(x, y, zz), wait: q * .5, up: fr(q * 17.3) < (it.t.k === 'inside' ? .6 : .12), nx: q * .4 }); } z.dead = true; yield; }
   }
   step(dt) {
-    if (dt <= 0) return; for (const r of this.rides) { const { j, fall } = r, R = j.R; if (!R || !j.go) continue; for (const e of r.L) { const it = e.it;
+    // 何棟も崩れて物が多いときは、2 コマか 3 コマに分けて順番に動かす（1 回に進む時間は、その分だけ長い）
+    if (dt <= 0) return; let all = 0; for (const r of this.rides) { if (r.gen) { const t0 = performance.now(); do { if (r.gen.next().done) { r.gen = null; break; } } while (performance.now() - t0 < 5); } if (r.j.w) all += r.L.length; } const K = all > 2400 ? 3 : all > 900 ? 2 : 1, o0 = this.turn = ((this.turn || 0) + 1) % K; dt *= K;
+    for (const r of this.rides) { const { j, fall } = r, R = j.R; if (!R || !j.go) continue; for (let n_ = o0; n_ < r.L.length; n_ += K) { const e = r.L[n_], it = e.it;
       // 止まったあとも、下のがれきが動けば、いっしょに下がる
       if (e.st === 2) { if (e.up && j.w && (e.nx -= dt) < 0) { e.nx = .35; const g = fall.surf(j, e.p.x, e.p.y, e.p.z + 6) + e.hh * .8; if (g < e.p.z - .15 || g > e.p.z + .3 && (e.rs = (e.rs || 0) + 1) < 14) { /* 上に板がかぶさったら、土ぼこりのあるうちは出直す */ e.st = 1; e.g = undefined; e.v = [0, 0, 0]; e.w = [0, 0, 0]; e.n = 2; } } continue; }
       if (e.st === 0) { const P = e.P, o = e.s.row * 16; const dead = R[o] === 0 && R[o + 1] === 0 && R[o + 2] === 0; if (P.st === 1 && !P.mv && !P.b && !dead) continue;

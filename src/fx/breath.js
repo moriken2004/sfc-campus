@@ -13,13 +13,14 @@ const BV = /* glsl */`uniform vec3 uC; uniform float uR, uFull; varying vec3 vW;
  vW=(inverse(viewMatrix)*vec4(p,1.)).xyz; gl_Position=projectionMatrix*vec4(p,1.); gl_Position.z=0.; }`;
 // 火球は、面ではなく立体の炎と煙。視線に沿って少しずつ進みながら、熱い所の光を足し、すすの影で弱めていく。
 // 初めはなめらかな白い球 → 表面がわき立つ → 外側から冷えて黒いすすをかぶり、割れ目に火が残る → まん中が上り外が下りる渦になって、傘の形に巻く
-const BF = /* glsl */`precision highp float; precision highp sampler3D; ${DEPTH} varying vec3 vW; uniform vec3 uC, uSunC, uSunD, uAmbU, uAmbD; uniform float uR, uHot, uBlue, uDis, uHalo, uT, uSd, uTor, uRoll, uAmp, uSh, uNs; uniform vec2 uJ; uniform sampler3D uNz;
+const BF = /* glsl */`precision highp float; precision highp sampler3D; ${DEPTH} varying vec3 vW; uniform vec3 uC, uSunC, uSunD, uAmbU, uAmbD; uniform float uR, uHot, uBlue, uDis, uHalo, uT, uSd, uTor, uRoll, uAmp, uSh, uNs, uAge; uniform vec2 uJ; uniform sampler3D uNz;
 vec3 ramp(float t){ vec3 c=vec3(1.,.085,.008)*1.0*smoothstep(.16,.50,t)+vec3(1.,.31,.035)*3.2*smoothstep(.42,.84,t)+vec3(1.,.62,.22)*7.*smoothstep(.78,1.25,t)+vec3(1.,.88,.70)*11.*smoothstep(1.2,1.9,t); return mix(c,vec3(.45,.74,1.)*dot(c,vec3(.4,.4,.2))*1.5,uBlue*smoothstep(.6,1.4,t)); }
 // x = 濃さ、y = 表面からの深さ、z = むら
 vec3 field(vec3 p,float fine){ float rh=length(p.xy); vec2 v=vec2(rh-.54,p.z-.06); float a=uRoll*exp(-dot(v,v)*1.5), s=sin(a), c=cos(a); vec2 w=mat2(c,-s,s,c)*v; vec3 q=vec3(p.xy/max(rh,.02)*(w.x+.54),w.y);
  float n=texture(uNz,q*.46+uSd+vec3(0.,0.,-uT*.010)).r, m=texture(uNz,q*1.27+vec3(.3,.7,uSd)+vec3(0.,0.,-uT*.03)).r, h=fine>.5?texture(uNz,q*3.6+vec3(.1,.5,.2)-vec3(0.,0.,uT*.07)).r:.5, f=n*.50+m*.33+h*.17;
- float ball=.80-length(p*vec3(1.,1.,p.z<0.?.92:1.)), cap=.43-length(vec2(max(rh-.42,0.),(p.z-.06)*1.12)), stem=(.17+.16*smoothstep(-.2,-1.15,p.z))-rh; stem=min(stem,.12-p.z); float d=mix(ball,max(cap,stem),uTor);
- float e=d+(f-.50)*uAmp*1.05; return vec3(smoothstep(0.,.075,e)*mix(1.,smoothstep(-1.20,-.62,p.z+(f-.5)*.5),uTor),e,f); }
+ float ball=.80-length(p*vec3(1.,1.,p.z<0.?.92:1.)), cap=.43-length(vec2(max(rh-.42,0.),(p.z-.06)*1.12)), stem=(.19+.07*smoothstep(-.2,-1.0,p.z))-rh; stem=min(stem,.12-p.z); float d=mix(ball,max(cap,stem),uTor);
+ float e=d+(f-.50)*uAmp*1.05-uTor*.42*smoothstep(-.52,-1.10,p.z);      // 柱の下のほうは、ほつれるように細って消える（その下は cloud() の煙がつなぐ）
+ return vec3(smoothstep(0.,.075,e),e,f); }
 // 生まれたての火球: 縁のはっきりした、琥珀色に透ける球。奥にぼやけた暗い帯、片側に寄って集まる白く光る丸い泡、細かな黒い点、すその黒い土ぼこり
 float bub(vec3 q,float dn,float sf){ vec3 i=floor(q), f=q-i; float h=fract(sin(dot(i,vec3(12.99,78.23,37.72)))*43758.55), g=fract(h*57.31), u=fract(h*913.7); if(h>dn) return 0.; float r=mix(.10,.30,g*g), d=length(f-.5-(vec3(g,u,fract(g*7.7+u))-.5)*.36); return smoothstep(r,r*(1.-mix(.12,.75,u)*sf),d)*mix(.35,1.,u); }
 vec3 skin(vec3 n,vec3 v,float mu){ vec3 m=n*.36+uSd; vec3 w=vec3(texture(uNz,m).r,texture(uNz,m+.37).r,texture(uNz,m+.71).r)-.4; float a=texture(uNz,vec3(n.xy*.30,n.z*.16)+w*.34+uSd+uT*.006).r, b=texture(uNz,vec3(n.xy*.62,n.z*.24)-w*.30+uSd*1.7).r, k=smoothstep(.22,.62,a*.62+b*.38);
@@ -28,11 +29,16 @@ vec3 skin(vec3 n,vec3 v,float mu){ vec3 m=n*.36+uSd; vec3 w=vec3(texture(uNz,m).
  float s=bub(n*31.+17.,.16,.3), s2=bub(n*54.+2.,.10,.3); c*=1.-.62*max(s,s2)*(1.-min(g,1.)); c*=mix(1.35,.80,smoothstep(.0,.5,mu)); float fr=texture(uNz,vec3(n.xy*2.6,n.z*.7)).r; return mix(vec3(.018,.012,.008),c,smoothstep(.0,.05,n.z-.02-.17*smoothstep(.25,.75,fr))); }
 void main(){ vec3 rd=normalize(vW-cameraPosition), oc=uC-cameraPosition; float tc=dot(oc,rd); vec3 pc=rd*tc-oc; float b=length(pc)/uR, dS=eyeZ(gl_FragCoord.xy)/max(-(viewMatrix*vec4(rd,0.)).z,.05), B=1.22, s=sqrt(max(B*B-b*b,0.))*uR;
  float t0=max(tc-s,.3), t1=min(tc+s,dS), T=1., sa=0.; vec3 c=vec3(0.), sn=c;
- if(b<B&&t1>t0){ float st=(t1-t0)/uNs, j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uT*7.13), sg=st/uR*38.;
+ if(b<B&&t1>t0){ float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uT*7.13), t=t0+(uJ.x+uJ.y*j)*.05*uR, st;
   float tn=tc-sqrt(max(.6400-b*b,0.))*uR; if(uSh>.001&&b<.81&&tn>.2){ vec3 n=(cameraPosition+rd*tn-uC)/(uR*.80); float tr=texture(uNz,n*.9+uSd).r*.6+texture(uNz,n*2.6).r*.4; sa=smoothstep(.80,.80-max(fwidth(b)*1.5,.004),b)*smoothstep(.3,-.3,tn-dS)*smoothstep(1.-uSh-.10,1.-uSh+.06,mix(tr*1.3,1.1,step(.999,uSh))); if(sa>.001) sn=skin(n,rd,dot(n,-rd)); }
-  if(sa<.995) for(int i=0;i<NS;i++){ if(float(i)>=uNs) break; vec3 p=(cameraPosition+rd*(t0+(float(i)+uJ.x+uJ.y*j)*st)-uC)/uR; if(dot(p,p)>B*B) continue; vec3 f=field(p,1.); float d=f.x*uDis; if(d<.01) continue;
-   float te=uHot*(.34+1.25*smoothstep(.0,.42,f.y)+2.3*(.50-f.z)*uAmp), al=1.-exp(-d*sg), so=field(p+uSunD*.13,0.).y; vec3 em=ramp(te);
-   vec3 cl=mix(vec3(.050,.044,.040),vec3(.074,.063,.055),smoothstep(.1,-.9,p.z)*.8+.2*uTor), li=cl/3.14159*(uSunC*exp(-max(so,0.)*9.)*1.1+mix(uAmbD,uAmbU,.5+.5*clamp(p.z+.2,-1.,1.)));
+  // 外では表面までの近さに合わせて大きく進み、面に当たったら細かく刻む（等間隔だと、面の位置がとびとびになって横じまが出る）
+  if(sa<.995) for(int i=0;i<NS;i++){ if(float(i)>=uNs||t>t1) break; float left=(t1-t)/(uNs-float(i))*REST;      // 残りの回数で奥まで届くように、歩幅の下限を決める（足りないと、雲に穴が開いて空が見える）
+   vec3 p=(cameraPosition+rd*t-uC)/uR, f=field(p,1.); float d=f.x*uDis; if(d<.01){ t+=max(uR*clamp(-f.y*.60,.014,.20),left); continue; }
+   st=min(max(mix(.016,.075,smoothstep(.02,.40,f.y)+.35*(1.-T))*uR*(.8+.4*uJ.y*j),left),t1-t+.01*uR); t+=st; float sg=st/uR*mix(38.,12.,smoothstep(.06,.50,uHot));      // 熱いうちは、すすの皮が薄く、奥の火が透ける
+  
+   float te=uHot*(.34+1.25*smoothstep(.0,.42,f.y)+2.3*(.50-f.z)*uAmp), al=1.-exp(-d*sg), so=max(field(p+uSunD*.13,0.).y,0.)+.45*max(field(p+uSunD*.40,0.).y,0.); vec3 em=ramp(te);
+   vec3 cl=mix(mix(vec3(.050,.044,.040),vec3(.074,.063,.055),smoothstep(.1,-.9,p.z)*.8+.2*uTor),vec3(.235,.205,.180)*mix(.72,1.12,smoothstep(.25,.62,f.z)),uAge*(.55+.45*smoothstep(-.5,.5,p.z))), li=cl/3.14159*(uSunC*exp(-so*9.)*1.1+mix(uAmbD,uAmbU,.5+.5*clamp(p.z+.2,-1.,1.))*mix(1.,.42+.58*max(smoothstep(.10,.85,length(p.xy)),smoothstep(-.10,.35,p.z)),uTor));      // 傘の裏は、柱に近いほど空の光が届かず暗い
+  
    li*=mix(1.,mix(.38,1.30,smoothstep(.22,.62,f.z)),.35+.65*uTor);      // 粒の谷は暗く
    li+=cl*vec3(1.,.32,.06)*uHot*1.6*smoothstep(-.35,.30,f.y);      // 奥の火が、すすを内から照らす
    c+=T*al*(em+li); T*=1.-al; if(T<.02) break; } }
@@ -55,8 +61,8 @@ export class Breath {
   constructor(show) {
     this.s = show; const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     const N = show.low ? 40 : 64, nz = this.nz = new T.Data3DTexture(new Uint8Array(N ** 3).fill(128), N, N, N); nz.format = T.RedFormat; nz.minFilter = nz.magFilter = T.LinearFilter; nz.wrapS = nz.wrapT = nz.wrapR = T.RepeatWrapping; nz.unpackAlignment = 1; nz.needsUpdate = true; this.made = puffy(N, nz);
-    const u = this.u = { ...D, uSunC: U.uSunC, uSunD: U.uSunD, uAmbU: U.uAmbU, uAmbD: U.uAmbD, uNz: V(nz), uTor: V(0), uRoll: V(0), uAmp: V(1), uSh: V(0), uNs: V(18), uJ: V(show.low ? new T.Vector2(.22, .56) : new T.Vector2(0, 1)), uFull: V(0), uC: V(new T.Vector3()), uR: V(1), uHot: V(0), uBlue: V(0), uDis: V(0), uHalo: V(0), uT: V(0), uSd: V(0) };
-    const m = this.m = new T.Mesh(g, new T.ShaderMaterial({ vertexShader: BV, fragmentShader: BF, uniforms: u, defines: { NS: show.low ? 22 : 40 }, side: T.DoubleSide, ...PREMUL })); m.name = 'fx_ball'; m.frustumCulled = false; m.visible = false; m.renderOrder = 2; show.post.fx.add(m); this.G = null;
+    const u = this.u = { ...D, uSunC: U.uSunC, uSunD: U.uSunD, uAmbU: U.uAmbU, uAmbD: U.uAmbD, uNz: V(nz), uTor: V(0), uRoll: V(0), uAmp: V(1), uSh: V(0), uNs: V(18), uJ: V(show.low ? new T.Vector2(.22, .56) : new T.Vector2(0, 1)), uFull: V(0), uC: V(new T.Vector3()), uR: V(1), uHot: V(0), uBlue: V(0), uDis: V(0), uHalo: V(0), uT: V(0), uSd: V(0), uAge: V(0) };
+    const m = this.m = new T.Mesh(g, new T.ShaderMaterial({ vertexShader: BV, fragmentShader: BF, uniforms: u, defines: { NS: show.low ? 30 : 44, REST: show.low ? '.70' : '.40' }, side: T.DoubleSide, ...PREMUL })); m.name = 'fx_ball'; m.frustumCulled = false; m.visible = false; m.renderOrder = 2; show.post.fx.add(m); this.G = null;
   }
   clear() { this.m.visible = false; this.G = this.B = null; this.s.post.grade.w = this.s.post.heatK.x = 0; this.Ht = null; this.Rn?.(); }
   // どこから撃つか: 狙いの横の空。途中に建物が無く、見ている人のすぐそばを通らない向きを選ぶ
@@ -146,9 +152,9 @@ export class Breath {
   }
   // きのこ雲: 芯に火を残した柱が上り、傘は外へ巻きながら広がる
   cloud(p, { r, z, G }) {
-    const S = this.s, low = S.low, st = low ? .30 : .16; let k = 0, i = 0; const E = 13;
-    S.each((dt, a) => { if (G !== S.gen || a > E) return true; k += dt; while (k > st) { k -= st; i++; const u = a / E, H = (4 + 50 * (1 - Math.exp(-(a ** 1.5) / 34))) * z, q = i * 2.399, s = [Math.cos(q), Math.sin(q), 0], c = mul([.20, .165, .14], .75 + r() * .6);
-      S.puff({ kind: 'rise', p: mad(mad(p, s, (3 + r() * 3) * z), UP, 2 + r() * H * .55), r: (4 + r() * 2) * z, t: 9 + r() * 4, v: [0, 0, 9 * (1 - u * .6)], rise: 3.4, drag: .35, wind: .3, col: c, dens: .9, grow: .7, ease: .85 }); } });
+    const S = this.s, low = S.low, E = 13; let k = 0, i = 0;
+    S.each((dt, a) => { if (G !== S.gen || a > 62) return true; const late = sm(E - 3, E + 6, a), st = (low ? .30 : .16) * (1 + 2.4 * late); k += dt; while (k > st) { k -= st; i++; const u = Math.min(1, a / E), H = (4 + 50 * (1 - Math.exp(-(a ** 1.5) / 34))) * z, q = i * 2.399, s = [Math.cos(q), Math.sin(q), 0], c = mul([.20 + .03 * late, .165 + .035 * late, .14 + .035 * late], .75 + r() * .6);
+      S.puff({ kind: 'rise', p: mad(mad(p, s, (3 + r() * 3) * z), UP, 2 + r() * H * (.55 + .25 * late)), r: (4 + r() * 2 + 1.5 * late) * z, t: 9 + r() * 4 + 3 * late, v: [0, 0, 9 * (1 - u * .6)], rise: 3.4, drag: .35, wind: .3, col: c, dens: .9, grow: .7, ease: .85 }); } });
   }
   update(dt) {
     const P = this.s.post, g = P.grade, u = this.u; u.uT.value += dt;
@@ -156,6 +162,6 @@ export class Breath {
     if (this.Ht) { const H = this.Ht, k = P.heatK; H.a += dt; k.z = H.a; k.x = H.a > H.T ? 0 : sm(0, .5, H.a) * (.62 * Math.exp(-H.a / 7) + .52 * Math.exp(-H.a / 24)) * (1 - sm(H.T * .7, H.T, H.a)); if (H.a > H.T) this.Ht = null; }
     const B = this.B; if (B && this.m.visible) { const a = B.a += dt, W = B.wait, f = Math.max(0, a - W); u.uR.value = B.R * (1 - Math.exp(-a / .17)) * (1 + .07 * Math.min(a, 2) + .85 * (1 - Math.exp(-f / 12)) + .0022 * f); u.uC.value.set(B.c[0], B.c[1], B.c[2] + 3 * Math.min(a, 3) + 118 * B.z * (1 - Math.exp(-(f ** 1.5) / 34)) + .12 * f);
       const g = sm(W - .2, W + 4.5, a); u.uTor.value = g * .94; u.uRoll.value = 1.75 * (1 - Math.exp(-f / 5)); u.uAmp.value = .10 + .95 * sm(.9, W + .3, a); u.uSh.value = a < .10 ? 0 : a < W - .45 ? 1 : 1 - sm(W - .45, W + .45, a);      // 光が引くと、泡の浮いた琥珀色の膜が見え、やがて内側の炎が破って出る
-      u.uHot.value = 2.5 * Math.exp(-a / .55) + 1.35 * Math.exp(-Math.max(0, a - .5) / 3.4) + .30 * Math.exp(-a / 11); u.uBlue.value = Math.exp(-a * a / .16); u.uDis.value = 1 - sm(W + 110, W + 170, a); u.uNs.value = this.s.low ? a > 25 ? 16 : 22 : a > 25 ? 32 : 40; if (!this.s.low) u.uJ.value.set(a > 14 ? .2 : 0, a > 14 ? .6 : 1); u.uFull.value = +(u.uC.value.distanceTo(this.s.cam.position) < u.uR.value * 2.1); u.uHalo.value = 3.4 * Math.exp(-a / .20) + .55 * Math.exp(-a / 1.6) + .7 * Math.exp(-((a - W) ** 2) / .3); if (a > W + 170) this.m.visible = false; }
+      u.uHot.value = 2.5 * Math.exp(-a / .55) + 1.35 * Math.exp(-Math.max(0, a - .5) / 3.4) + .30 * Math.exp(-a / 11); u.uBlue.value = Math.exp(-a * a / .16); u.uDis.value = 1 - sm(W + 110, W + 170, a); u.uAge.value = sm(W + 3, W + 24, a); u.uNs.value = this.s.low ? a > 25 ? 24 : 30 : a > 25 ? 36 : 44; if (!this.s.low) u.uJ.value.set(a > 14 ? .2 : 0, a > 14 ? .6 : 1); u.uFull.value = +(u.uC.value.distanceTo(this.s.cam.position) < u.uR.value * 2.1); u.uHalo.value = 3.4 * Math.exp(-a / .20) + .55 * Math.exp(-a / 1.6) + .7 * Math.exp(-((a - W) ** 2) / .3); if (a > W + 170) this.m.visible = false; }
   }
 }
