@@ -17,9 +17,11 @@ const cx = $('#c').getContext('webgl2', { alpha: false, antialias: lite < 2, dep
 lean(cx);
 const R = new T.WebGLRenderer({ canvas: $('#c'), context: cx, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
   R.setPixelRatio(Math.min(devicePixelRatio, [1.5, 1.25, 1][lite])); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
+  // 露出の値に、室内の見え方の強さ R.look（0〜1）を混ぜて渡す: 露出は 1/1024 きざみに丸め、その下のけたに入れる（全部の材質に値を足さずに済む）
+  { let e = 1; R.look = 0; Object.defineProperty(R, 'toneMappingExposure', { get: () => (Math.round(e * 1024) + Math.min(1, Math.max(0, R.look)) * .9) / 1024, set: v => { e = v; } }); }
 // Blender 版と同じ見え方にする: AgX に、対比をやや強めた現像
 T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',
-  'vec3 CustomToneMapping( vec3 color ) { vec3 c=AgXToneMapping(color); c=clamp(c,0.,1.); vec3 g=pow(c,vec3(1./2.2)); g=mix(g,g*g*(3.-2.*g),.42); float l=dot(g,vec3(.2126,.7152,.0722)); g=mix(vec3(l),g,1.10); g+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.; return pow(clamp(g,0.,1.),vec3(2.2)); }');
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c=AgXToneMapping(color); c=clamp(c,0.,1.); vec3 g=pow(c,vec3(1./2.2)); g=mix(g,g*g*(3.-2.*g),.42); float rl=fract(toneMappingExposure*1024.)/.9; if(rl>.002){ vec3 q=mix(.74*pow(min(g/.74,1.),vec3(1.5)),1.-.26*pow(clamp((1.-g)/.26,0.,1.),vec3(1.25)),step(.74,g)); g=mix(g,q,min(rl,1.)); } float l=dot(g,vec3(.2126,.7152,.0722)); g=mix(vec3(l),g,1.10-.07*min(rl,1.)); g+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.; return pow(clamp(g,0.,1.),vec3(2.2)); }');
 T.Object3D.DEFAULT_UP.set(0, 0, 1); const S = new T.Scene(), cam = new T.PerspectiveCamera(62, 1, .12, 80000); cam.up.set(0, 0, 1);
 // 軽い画質では、大きい絵を半分の大きさのもの（data/…/s/。tools/web_small.py）に替えて読む
 if (quality === 'low') { const get = n => fetch('./data/' + n).then(r => r.ok ? r.json() : []).catch(() => []), L = new Set(await get('small.json')), M = new Set(lite ? await get('tiny.json') : []); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return M.has(n) ? u.slice(0, -n.length) + 't/' + n : L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }

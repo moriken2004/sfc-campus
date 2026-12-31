@@ -16,7 +16,7 @@ class Moving {
       for (let a = 0; a < l.I.length; a++) I[i + a] = l.I[a] + v; v += n; i += l.I.length; });
     const g = new T.BufferGeometry(); for (const [k, a, n, w] of [['position', P, 3], ['normal', N, 4, true], ['aMat', M, 2], ['aU', V, 2], ['aL', new Uint16Array(nv * 2), 2, true], ['aP', A, 1]]) g.setAttribute(k, new T.BufferAttribute(a, n, !!w));
     g.setIndex(new T.BufferAttribute(I, 1)); g.boundingSphere = new T.Sphere(new T.Vector3(...L[0].c), 90); const R = this.R = new Float32Array(this.n * 16); for (let k = 0; k < this.n; k++) R[k * 16] = R[k * 16 + 5] = R[k * 16 + 10] = R[k * 16 + 15] = 1;
-    const t = this.tex = new T.DataTexture(R, 4, this.n, T.RGBAFormat, T.FloatType); t.needsUpdate = true; const tab = { value: t }, m = uber({ uv: new T.Vector3(0, 0, 1), piece: true }), f = m.onBeforeCompile;
+    const t = this.tex = new T.DataTexture(R, 4, this.n, T.RGBAFormat, T.FloatType); t.needsUpdate = true; const tab = { value: t }, m = uber({ uv: new T.Vector3(0, 0, 1), piece: true, goods: true }), f = m.onBeforeCompile;
     m.onBeforeCompile = s => { f(s); s.uniforms.uPc = tab; }; const dm = pieceDepth(), d = dm.onBeforeCompile; dm.onBeforeCompile = s => { d(s); s.uniforms.uPc = tab; };
     const o = this.o = new T.Mesh(g, m); o.customDepthMaterial = dm; o.name = 'fx_inside_' + name; o.renderOrder = 1; o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; map.root.parent.add(o);
   }
@@ -32,7 +32,9 @@ class Moving {
 }
 
 export class Inside {
-  static async load(map, cut) { const J = await fetch(url('inside.json')).then(r => r.ok ? r.json() : null); if (!J) return null; const I = new Inside(map, cut, J); if (I.Z.some(z => z.b === 'lounge')) await I.fetch('lounge'); return I; }
+  // 棚に並ぶ品物の絵（tools/goods_tex.py）。軽い画質では半分の大きさにする
+  static async goods() { try { const r = await fetch(new URL('../../data/goods.webp', import.meta.url)); if (!r.ok) return; const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(U.uHard.value ? { resizeWidth: 512, resizeHeight: 1024, resizeQuality: 'high' } : {}) }), t = new T.Texture(b); t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.needsUpdate = true; t.onUpdate = () => b.close?.(); U.uGoods.value = t; U.uGdOn.value = b.width / 1024; } catch (e) { console.warn('品物の絵を読めない: ' + e.message); } }
+  static async load(map, cut) { Inside.goods(); const J = await fetch(url('inside.json')).then(r => r.ok ? r.json() : null); if (!J) return null; const I = new Inside(map, cut, J); if (I.Z.some(z => z.b === 'lounge')) await I.fetch('lounge'); return I; }
   constructor(map, cut, J) {
     this.map = map; this.cut = cut; this.J = J; this.B = {}; this.rides = []; this.gen = 0; this.low = false; this.Z = J.zones; this.names = new Set(J.zones.map(z => z.b)); this.vo = J.zones.flatMap(z => z.void || []).map(v => [v[0], v[1], v[2], v[3], cos((v[4] || 0) * PI / 180), sin((v[4] || 0) * PI / 180), v[5], v[6]]); for (const z of J.zones) { const a = (z.a || 0) * PI / 180; z.cs = [cos(a), sin(a)]; z.id = z.b + '.' + z.n; z.st = -1; z.items = []; }
     // 材質の表に、室内だけで使う材質の行を足す

@@ -4,11 +4,11 @@ import * as T from '../lib/three.module.min.js';
 export const U = {   // 全部の面で共有する値
   uTab: { value: null }, uDet: { value: null }, uGrime: { value: null }, uTop: { value: null }, uGnd: { value: null }, uRoad: { value: new T.DataTexture(new Uint8Array(4), 1, 1) },
   uTopBox: { value: new T.Vector4(-350, -270, 480, 540) }, uWet: { value: 0 }, uRain: { value: 0 }, uSnow: { value: 0 }, uLamp: { value: 0 }, uNite: { value: 0 }, uTime: { value: 0 }, uAmb: { value: new T.Vector3(1, 1, 1) },
-  uGrass: { value: new T.Vector3(1, 1, 1) }, uDyn: { value: null }, uDynM: { value: new T.Matrix4() }, uDynOn: { value: 0 }, uHaze: { value: new T.Vector4(.6, .7, .8, .00004) }, uPics: { value: null }, uPicE: { value: 1 }, uRoom: { value: 1 }
+  uGrass: { value: new T.Vector3(1, 1, 1) }, uDyn: { value: null }, uDynM: { value: new T.Matrix4() }, uDynOn: { value: 0 }, uHaze: { value: new T.Vector4(.6, .7, .8, .00004) }, uPics: { value: null }, uPicE: { value: 1 }, uGoods: { value: null }, uGdOn: { value: 0 }, uRoom: { value: 1 }
 };
 /*カモ*/
 Object.assign(U, { uDkOn: { value: 0 }, uDkW: { value: (() => { const t = new T.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() }, uDkBox: { value: new T.Vector4(0, 0, 1, 1) } });/*カモここまで*/
-Object.assign(U, { uSunD: { value: new T.Vector3(0, 0, 1) }, uSunC: { value: new T.Vector3() }, uAmbU: { value: new T.Vector3() }, uAmbD: { value: new T.Vector3() }, uSh: { value: null }, uShM: { value: new T.Matrix4() }, uFsh: { value: null }, uFshM: { value: new T.Matrix4() }, uWind: { value: 1 }, uNear: { value: new T.Vector3(40, 90, 8) }, uSea: { value: 0 }, uLit: { value: 0 }, uPal: { value: null }, uEye: { value: new T.Vector3() }, uTurf: { value: null }, uGrs: { value: null }, uHt: { value: null }, uWin: { value: 0 }, uRefl: { value: null }, uReflM: { value: new T.Matrix4() }, uReflOn: { value: 0 }, uReflZ: { value: -99 }, uPoolZ: { value: -99 }, uHard: { value: 0 } });
+Object.assign(U, { uSunD: { value: new T.Vector3(0, 0, 1) }, uSunC: { value: new T.Vector3() }, uAmbU: { value: new T.Vector3() }, uAmbI: { value: new T.Vector3() }, uAmbW: { value: new T.Vector3(1, 1, 1) }, uAmbD: { value: new T.Vector3() }, uSh: { value: null }, uShM: { value: new T.Matrix4() }, uFsh: { value: null }, uFshM: { value: new T.Matrix4() }, uWind: { value: 1 }, uNear: { value: new T.Vector3(40, 90, 8) }, uSea: { value: 0 }, uLit: { value: 0 }, uPal: { value: null }, uEye: { value: new T.Vector3() }, uTurf: { value: null }, uGrs: { value: null }, uHt: { value: null }, uWin: { value: 0 }, uRefl: { value: null }, uReflM: { value: new T.Matrix4() }, uReflOn: { value: 0 }, uReflZ: { value: -99 }, uPoolZ: { value: -99 }, uHard: { value: 0 } });
 // 壊す演出（fx/）が書き込む値。火の光: 位置と届く半径、強さと玉の半径。焦げ: 球の中心と半径、濃さ（正 = すす、負 = ほこり）。煙の影: 太陽の側から見た煙の濃さの絵。飛ぶ塊: 番号ごとの、もとの位置 → 今の位置の行列の表（4×N）
 const many = (n, f) => Array.from({ length: n }, f);
 Object.assign(U, { uFlN: { value: 0 }, uFlP: { value: many(6, () => new T.Vector4(0, 0, -999, 1)) }, uFlC: { value: many(6, () => new T.Vector4(0, 0, 0, 1)) }, uBnN: { value: 0 }, uBnP: { value: many(24, () => new T.Vector4(0, 0, -999, 1)) }, uBnK: { value: many(24, () => 0) }, uSmS: { value: null }, uSmM: { value: new T.Matrix4() }, uSmOn: { value: 0 }, uPc: { value: null } });
@@ -64,10 +64,10 @@ int rmFind(vec3 p, float lm, out float o){ o=0.; if(any(lessThan(p,uRmLo))||any(
   if(v<.03){ if(v>-2.5&&lm<.5) o=max(o,mix(.36,.56,smoothstep(-.1,-1.,v))); continue; }      // 外の壁より手前の、焼いた光の地図を持たない面（こぼれた塊、むき出しの梁の先）
   float w=C.w*C.w/(C.w*C.w+dot(d,d)); if(w>q){ q=w; j=i; } } return j; }      // いくつも重なるときは、大きく近い穴の部屋
 #ifdef ROOMV
-flat varying highp vec2 vRm;
+flat varying highp vec2 vRm; varying highp vec4 vRl; varying highp float vRt;
 #endif
 `;
-export const ROOM = RMFIND + /* glsl */`
+const RMONE = /* glsl */`
 uniform highp vec4 uRmL[12];
 // 1 つの範囲の明るさ: s = 窓や穴からの空の光の割合, G = 天井の灯り
 void rmOne(int j, vec3 p, vec3 N, out float s, out vec3 G){ vec4 C=uRmC[j], A=uRmA[j], B=uRmB[j], L=uRmL[j]; vec2 T=vec2(A.y,-A.x); vec3 d=p-C.xyz; float v=max(dot(d.xy,A.xy),0.); bool real=B.w<0.;
@@ -75,26 +75,64 @@ void rmOne(int j, vec3 p, vec3 N, out float s, out vec3 G){ vec4 C=uRmC[j], A=uR
   float ch=abs(L.w), z=p.z-A.z-.25, U=dot(p.xy,T), cl=L.w>0.?1.:0., up=!real&&z>ch+.02?1.:0.; vec3 e=vec3(mix(9.,abs(fract(U/5.4+.5)-.5)*5.4,cl),mix(9.,abs(v-6.5),cl),real?abs(z):min(abs(z),abs(ch-z))), n=abs(vec3(dot(N.xy,T),dot(N.xy,A.xy),N.z)), k3=mix(mix(vec3(.58),vec3(1.),smoothstep(0.,1.2,e)),vec3(1.),smoothstep(.4,.8,n)); float k=k3.x*k3.y*k3.z*(1.-.55*up);
   float l=length(d)+1e-3, R=C.w*C.w; s=k*(abs(B.w)*exp(-(real?.13:.42)*v)+1.1*R/(R+l*l)*clamp(v/l+.25,0.,1.)*(.35+.65*max(-dot(N,d)/l,0.)));      // 広い部屋は、割れた窓の光が奥まで届く
   float sc=real?1.:1.+.20*cos(2.618*(v-1.2))*smoothstep(.5,.9,n.x)*smoothstep(ch-1.6,ch-.2,z), zc=real?min(z,ch*.8):z; G=L.rgb*k*sc*(.64*mix(.66,1.16,smoothstep(0.,ch*.8,zc))+(N.z>0.?.36:real?.05:.30)*N.z)*(1.-.88*up)*mix(dot(N.xy,A.xy)<-.3?.30:.8,1.,smoothstep(.1,.6,v)); }      // 天井の灯り: 床と机の上がいちばん明るく、壁は上ほど明るくて灯りの列に合わせてむら、天井は照り返しだけ。窓ぎわの布の、外を向いた面は、透けた光だけ
-void roomLit(vec3 p, vec3 N, float lm, inout float vis, inout vec3 gl, inout vec3 gRm){ if(any(lessThan(p,uRmLo))||any(greaterThan(p,uRmHi))) return; float g=smoothstep(.78,.5,textureLod(uGnd,topUV(p.xy+N.xy*.35*lm),0.).a), o, s; vec3 G; if(lm>.5&&g<=0.) return;
+// 本物の室内どうしが隣り合う所は、境め 1.5 m ずつで明るさを混ぜる（区画の境めが線になって見えないように）。窓の面のうしろ側（v<0）も同じにぼかす。戻り値: どの範囲からも遠いほど 0
+float roomMix(vec3 p, vec3 N, out float s, out vec3 G){ float W=0., m=0., a; vec3 b; s=0.; G=vec3(0.); for(int i=0;i<uRmN;i++){ vec4 B=uRmB[i]; if(B.w>=0.) continue; vec4 A=uRmA[i], C=uRmC[i]; if(p.z>A.w+.02||p.z<A.z-.02) continue; vec3 d=p-C.xyz; float v=dot(d.xy,A.xy), u=dot(d.xy,vec2(A.y,-A.x)), e=min(min(min(u-B.x,B.y-u),B.z-v),v+.2); if(e<-1.5) continue; float q=smoothstep(-1.5,1.5,e), w=q*(.04+C.w*C.w/(C.w*C.w+dot(d,d)+1e-3)); rmOne(i,p,N,a,b); W+=w; s+=a*w; G+=b*w; m=max(m,q); }
+ if(W<=1e-4) return 0.; s/=W; G/=W; return smoothstep(0.,.25,m); }
+`;
+export const ROOM = RMFIND + RMONE + /* glsl */`
+uniform vec3 uAmbW;      // 部屋の中での、空の光の色の割り増し（青みを抑える。室内の写真は、窓の光が白く写るように撮られている）
+void roomLit(vec3 p, vec3 N, float lm, inout float vis, inout vec3 gl, inout vec3 gRm){ if(any(lessThan(p,uRmLo))||any(greaterThan(p,uRmHi))) return; vec2 tu=topUV(p.xy+N.xy*.35*lm); float g=max(smoothstep(.78,.5,textureLod(uGnd,tu,0.).a),smoothstep(.3,.9,textureLod(uTop,tu,0.).r-p.z)), o, s; /* 屋上やテラスの下の部屋: 地面の地図は上の面の明るさなので、上に覆いがあれば室内とみなす */ vec3 G; g*=1.-gFo; if(lm>.5) g*=smoothstep(.26,.09,vis/gV0); else g*=1.-max(gOut,smoothstep(.5,.7,N.z)*(1.-smoothstep(.15,.5,textureLod(uTop,tu,0.).r-p.z))); /* 芝と空き地（gOut）と、上に何も無い、上を向いた面 = 屋外の地面。館のすぐ外の芝や舗装に、部屋の範囲の箱の形で明暗の境目が出ていた */ /* gFo = 屋外の空気に面した面（tools/web_out.py）。空の見える外の壁には、部屋の明るさを掛けない（近づくと壁の色まで変わって見えるため） */ if(lm>.5&&g<=0.) return;
 #ifdef ROOMV
- int j=int(vRm.x); o=vRm.y;
+ int j=int(vRm.x); o=vRm.y; float t=vRt; if(t>1e-3){ G=vRl.xyz/t; s=vRl.w/t; }      // 家具は、頂点ごとに測った明るさをなめらかにつなぐ（三角形ごとに 1 つの範囲だけを見ると、大きな机に斜めの境めが出る）
 #else
- // 本物の室内どうしが隣り合う所は、境め 1.5 m ずつで明るさを混ぜる（区画の境めが線になって見えないように）
- { float W=0., S=0.; vec3 Q=vec3(0.); for(int i=0;i<uRmN;i++){ vec4 B=uRmB[i]; if(B.w>=0.) continue; vec4 A=uRmA[i], C=uRmC[i]; if(p.z>A.w+.02||p.z<A.z-.02) continue; vec3 d=p-C.xyz; float v=dot(d.xy,A.xy), u=dot(d.xy,vec2(A.y,-A.x)); if(v<-.2) continue; float e=min(min(u-B.x,B.y-u),B.z-v); if(e<-1.5) continue; float w=smoothstep(-1.5,1.5,e)*(.04+C.w*C.w/(C.w*C.w+dot(d,d)+1e-3)); rmOne(i,p,N,s,G); W+=w; S+=s*w; Q+=G*w; }
-   if(W>1e-4){ vis=mix(vis,gV0*min(S/W+.045,1.),g); gRm=Q/W*g; gl*=1.-g; return; } }
- int j=rmFind(p,lm,o);
+ float t=roomMix(p,N,s,G); int j=t>1e-3?-1:rmFind(p,lm,o);
 #endif
- if(j>=0){ rmOne(j,p,N,s,G); gRm=G*g; vis=mix(vis,gV0*min(s+(uRmB[j].w<0.?.045:.012),1.),g); gl*=1.-g; } if(o>0.) vis=max(vis,gV0*o); }
+ if(t>1e-3){ g*=t; gIn=g; vis=mix(vis,gV0*min(s+.045,1.),g); gRm=G*g; gl*=1.-g; return; }
+ if(j>=0){ gIn=g; rmOne(j,p,N,s,G); gRm=G*g; vis=mix(vis,gV0*min(s+(uRmB[j].w<0.?.045:.012),1.),g); gl*=1.-g; } if(o>0.) vis=max(vis,gV0*o); }
 `;
 
 // 芝の色。むらの地図（土・明るさ・枯れ具合）と伸び具合の地図から決める（Blender 版 kit/mats_x_turf.py と同じ色）
 export const LAWN = /* glsl */`
-uniform sampler2D uTurf, uGrs, uHt; uniform float uWin, uLit;
+#ifdef GOODS
+#define uTurf uGrime
+#define uGrs uGrime
+#define uHt uGrime
+#else
+uniform sampler2D uTurf, uGrs, uHt;
+#endif
+uniform float uWin, uLit;
 vec3 lawnCol(vec2 p, out float soil, out float tall){ vec2 t=(p-uTopBox.xy)/uTopBox.zw; vec3 f=texture2D(uTurf,t).rgb, r=texture2D(uGrs,t).rgb, a=texture2D(uGrime,mat2(.8,.6,-.6,.8)*p/13.).rgb, b=.5*(texture2D(uGrime,p/3.7).rgb+texture2D(uGrime,mat2(.8,.6,-.6,.8)*p/5.9+.31).rgb), c=.5*(texture2D(uGrime,mat2(.6,.8,-.8,.6)*p/.83).rgb+texture2D(uGrime,mat2(.96,.28,-.28,.96)*p/1.37+.57).rgb); float tone=f.g*2.-1., A=(a.b-.5)*.80, B=(b.b-.5)*.90, Cc=(c.b-.5)*1.35, dr=clamp(f.b+A*.20+B*.17+Cc*.10,0.,1.); tall=r.g; soil=f.r;
  vec3 c0=vec3(.058,.120,.033), c1=vec3(.106,.168,.049), c2=vec3(.190,.198,.084), lu=vec3(.044,.100,.029), r0=vec3(.052,.096,.029), r1=vec3(.104,.142,.046); { float w_=clamp(uWin*1.7,0.,1.); c0=mix(c0,vec3(.150,.128,.062),w_); c1=mix(c1,vec3(.232,.186,.102),w_); c2=mix(c2,vec3(.300,.245,.150),w_); lu=mix(lu,vec3(.078,.104,.034),w_); r0=mix(r0,vec3(.165,.135,.072),w_); r1=mix(r1,vec3(.255,.208,.118),w_); }
  vec3 col=mix(c0,c1,smoothstep(.10,.48,dr)); col=mix(col,c2,smoothstep(.52,.98,dr)); col=mix(col,lu,.34*smoothstep(.56,.72,b.r+A*.12)); vec3 rc=mix(mix(r0,r1,smoothstep(.35,.65,b.b*.6+a.b*.4)),vec3(.215,.195,.105),dr*.55); col=mix(col,rc,tall*.82); col*=exp2(tone*.92+A*.26+B*.28+Cc*mix(.30,.62,tall)); col*=mix(vec3(.66,.69,.62),vec3(.92),uWin); vec3 ea=mix(vec3(.062,.048,.026),vec3(.118,.092,.050),smoothstep(.3,.7,c.b)); col=mix(col,ea,smoothstep(.25,.75,soil+Cc*.5*step(.02,soil)));
  if(uLit>.5){ float k=smoothstep(.90,.45,texture2D(uGnd,t).a), n=texture2D(uGrime,p*.9).b*.35+texture2D(uGrime,mat2(.8,.6,-.6,.8)*p*7.3).b*.65, s=smoothstep(.0,.07,n-mix(.80,.44,k))*step(.02,k); col=mix(col,mix(vec3(.150,.066,.022),vec3(.290,.170,.045),smoothstep(.35,.65,c.r)),s*.88); }      // 秋: 木の下ほど落ち葉が多い
  return col; }
+`;
+
+// 室内だけの模様（tools/inside_pack.py の wood: flower: check: cover:）。13 木目（床の板は 1 枚ごとに木目をずらす）、14 花模様のタイル（4 枚で 1 つの花）、15 市松、16 本と雑誌の表紙
+export const PATS = /* glsl */`
+#ifdef GOODS
+uniform sampler2D uGoods; uniform float uGdOn;
+#endif
+void roomPat(float kind, vec2 uv, vec2 fw, vec4 c, vec2 ic, vec2 q, vec3 r, float dist){
+#ifdef GOODS
+ // 棚に並ぶ品物の絵（tools/goods_tex.py。8 列 × 16 段）。c.w = 段 × 64 + 始めの列 × 8 + 数 − 1。並んだ 1 個ごとに、違う列の絵になる
+ if(kind>16.5){ if(uGdOn<.1) return; vec3 h=h32(ic*1.31+vec2(vIns*.77+3.,c.w*.13+vIns*.31)); float row=floor(c.w/64.), k=c.w-row*64., c0=floor(k/8.), n=k-c0*8.+1.; vec2 g=fw/c.xy, t=clamp(q/c.xy+.5,.012,.988); float L=clamp(log2(max(g.x,g.y)*128.*uGdOn),0.,5.); vec4 s=textureLod(uGoods,vec2((c0+floor(h.x*n*.9999)+t.x)/8.,(row+1.-t.y)/16.),L); gB=mix(gB*.45,s.rgb*(.90+.20*h.y),s.a); return; }
+#endif
+ if(kind<13.5){ vec2 o=r.xy*vec2(37.,19.); vec3 A=texture2D(uGrime,vec2(uv.x*.13,uv.y*1.3)+o).rgb, B=texture2D(uGrime,vec2(uv.x*.50,uv.y*8.5)+o.yx).rgb; float w=fw.y/.012, l=(A.b-.5)*1.5+(B.b-.5)*.95+(B.r-.5)*.8, y=uv.y/.012+(A.b-.5)*16.+r.z*9.; l+=(abs(fract(y)-.5)-.25)*.55*clamp(1.5-w*1.6,0.,1.); gB*=exp(l*vec3(.42,.60,.86)*.62); gR=clamp(gR+l*.05,.05,1.); }
+ else if(kind<14.5){ // 白い円に 8 枚の丸い花びら、四隅に唐草（tools/pat_tex.py の flower と同じ式）
+  vec2 P=c.xy*2., t=fract(uv/P+.5)-.5; float l=length(t), a=atan(t.y,t.x), w=max(fw.x,fw.y)/P.x*.8+.003, k=clamp(1.35-max(fw.x,fw.y)/P.x*5.,0.,1.); vec3 b=gB, C=vec3(1.), WH=vec3(1.85,2.35,4.20), OG=vec3(.60,.38,.20), BR=vec3(.16,.11,.10), OL=vec3(.60,.70,.72);
+  #define SM(x) (1.-smoothstep(-w,w,x))
+  float f=abs(fract(a*1.27324)-.5), ph=f*.7854, q_=l*sin(ph), p_=l*cos(ph), sp=(.5-f)*.7854*l, sc=.243+.050*sqrt(max(0.,1.-4.*f*f));
+  C=mix(C,OL,SM(l-.412)); C=mix(C,WH,SM(l-.400)); C=mix(C,BR,SM(max(sp-max(.020*(1.-abs(l-.305)/.046),.0032),l-.378))); C=mix(C,BR,SM(l-sc-.012)); C=mix(C,OG,SM(l-sc)); C=mix(C,BR,SM(abs(l-sc+.026)-.0035)*.55);
+  float d=p_<.150?q_-.050*clamp(p_/.150,0.,1.):length(vec2(p_-.150,q_))-.050; C=mix(C,BR,SM(d-.009)*.75); C=mix(C,WH*.96,SM(max(d,.030-l))); C=mix(C,BR,SM(max(sp-.0045,l-.235))); C=mix(C,BR,SM(l-.026));
+  if(l>.42){ vec2 e=.5-abs(t), g=vec2(e.x+e.y,abs(e.x-e.y))*.5238, h1=g-vec2(.088,.030), h2=g-vec2(.150,.026); float R1=max(abs(length(h1)-.021)-.0052,-h1.x-h1.y*.8-.01155), R2=max(abs(length(h2)-.016)-.0048,-h2.x-h2.y*.8-.0088), K=min(min(min(max(g.y-.0050,abs(g.x-.075)-.055),R1),min(R2,length(g-vec2(.186,0.))-.011)),min(length(g-vec2(.120,.052))-.009,length(g-vec2(.030,0.))-.013)), s_=max(e.x,e.y), r_=min(e.x,e.y);
+   C=mix(C,OL,SM(max(abs(r_-.030*abs(sin(s_*10.5)))-.0032,s_-.42))*.6); C=mix(C,BR*1.2,SM(K)); }
+  gB*=mix(vec3(1.077,1.197,1.725),C,k); }
+ else if(kind<15.5) gB*=mix(mix(c.w,1.,.5),mix(1.,c.w,mod(ic.x+ic.y,2.)),clamp(1.6-max(fw.x/c.x,fw.y/c.y)*2.,0.,1.));
+ else { vec2 t=q/c.xy, w=fw/c.xy+.004; vec3 h=h32(ic*1.31+7.), g=h32(ic*2.17+31.), k=h32(ic*3.7+3.); vec3 C=mix(gB*(.75+.4*h.z),mix(vec3(.04+.30*h.z*h.z),.13+.13*cos(6.2832*(h.y*.45-.10+vec3(0.,.24,.46))),step(.35,k.y)),step(.45,h.x)), D=mix(vec3(.08+.40*g.z),.17+.15*cos(6.2832*(g.y+vec3(.0,.22,.42))),step(.45,k.y)), I=mix(vec3(.66,.64,.60),vec3(.03),step(.30,dot(C,vec3(.33))));
+  #define BX(X_,Y_,A_,B_) (smoothstep(w.x,-w.x,abs(t.x-(X_))-(A_))*smoothstep(w.y,-w.y,abs(t.y-(Y_))-(B_)))
+  float n=step(.35,g.x); vec3 E=mix(D,D*(.55+.9*step(length((t-vec2((k.x-.5)*.3,-.08+(k.y-.5)*.2))*vec2(c.x/c.y,1.)),.12+.08*k.z)),.8); C=mix(C,E,BX(0.,-.09,.40+.1*step(.5,k.z),.27)*n); C=mix(C,I,BX((h.z-.5)*.08,.33,.36,.035+.03*g.z)*.9); C=mix(C,I,BX(-.10,.24,.24,.012)*.7); C=mix(C,I,BX(0.,-.42,.20,.012)*.6*n); gB=mix(gB*vec3(.62,.60,.62),C,clamp(1.5-max(w.x,w.y)*2.2,0.,1.))*mix(.25,1.,smoothstep(0.,.02,min(.5-abs(t.x),.5-abs(t.y))+.004)); }
+}
 `;
 
 export const HEAD = /* glsl */`
@@ -136,7 +174,7 @@ varying vec3 vRP, vRN; ${PM}
 #endif
 
 #ifdef ROOMV
-${RMFIND}
+${RMFIND + RMONE}
 uniform float uLMon;
 #endif
 attribute vec2 aMat, aU, aL; uniform vec3 uUV; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns;
@@ -144,13 +182,13 @@ attribute vec2 aMat, aU, aL; uniform vec3 uUV; varying vec3 vWP, vWN; varying ve
 
 export function uber(o = {}) {
   const m = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: o.side ?? T.FrontSide, transparent: !!o.clear }); const L = { uUV: { value: o.uv || new T.Vector3(0, 0, 1) }, uLM: { value: o.lm || null }, uLMon: { value: o.lm ? 1 : 0 }, uFloor: { value: o.floor || new T.Vector4(0, 3.6, 3.6, 6) } };
-  m.defines = { ...(m.defines || {}) }; if (o.glass) m.defines.GLASS = 1; if (o.water) m.defines.WATER = 1; if (o.clear) m.defines.CLEAR = 1; if (o.net) { m.defines.NET = 1; m.alphaToCoverage = !U.uHard.value; } if (o.piece) m.defines.PIECE = 1; if (o.piece || o.room) m.defines.ROOMV = 1; if (o.pic) { m.defines.PIC = 1; m.transparent = true; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; } m.userData.L = L; m.userData.o = o;
+  m.defines = { ...(m.defines || {}) }; if (o.glass) m.defines.GLASS = 1; if (o.water) m.defines.WATER = 1; if (o.clear) m.defines.CLEAR = 1; if (o.net) { m.defines.NET = 1; m.alphaToCoverage = !U.uHard.value; } if (o.piece) m.defines.PIECE = 1; if (o.piece || o.room) m.defines.ROOMV = 1; if (o.goods) m.defines.GOODS = 1;      /* 家具だけの塗り: 品物の絵を使い、芝の絵 3 枚は使わない（1 つの塗りで使える絵は 16 枚まで） */ if (o.pic) { m.defines.PIC = 1; m.transparent = true; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; } m.userData.L = L; m.userData.o = o;
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, L);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT)
       .replace('#include <beginnormal_vertex>', '\n#ifdef PIECE\n mat4 pM=pieceM(); vec3 objectNormal=mat3(pM)*normal; vWN=objectNormal; vRN=normal;\n#else\n vec3 objectNormal=normal; { mat3 q=mat3(modelMatrix); vec3 sc=vec3(length(q[0]),length(q[1]),length(q[2]));\n#ifdef USE_INSTANCING\n mat3 im=mat3(instanceMatrix); vec3 si=vec3(length(im[0]),length(im[1]),length(im[2])); objectNormal=normal*si;\n vWN=normalize(im*(normal/max(si,1e-9)));\n#else\n objectNormal=normal*sc; vWN=normalize(q*(normal/max(sc,1e-9)));\n#endif\n }\n#endif\n')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vU=aU*uUV.z+uUV.xy; vL=aL; vMat=aMat.x; vRole=aMat.y; vIns=0.;\n{ vec4 w=vec4(position,1.);\n#ifdef USE_INSTANCING\n w=instanceMatrix*w; vIns=float(gl_InstanceID);\n#endif\n vWP=(modelMatrix*w).xyz; }\n#ifdef PIECE\n transformed=(pM*vec4(position,1.)).xyz; vWP=transformed; vRP=position;\n#endif\n#ifdef ROOMV\n vRm=vec2(-1.,0.); if(uRmN>0){ float o_; int j_=rmFind(vWP,uLMon,o_); vRm=vec2(float(j_),o_); }\n#endif\n');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD + SHADOW + FIRE + LAWN + '\nfloat gV0;\n' + ROOM + '\n#ifdef PIECE\nvarying vec3 vRP, vRN;\n#endif\nuniform sampler2D uPics; uniform float uPicE;/*カモ*/ uniform sampler2D uDkW; uniform vec4 uDkBox; uniform float uDkOn;/*カモここまで*/ float gA=1.; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns; vec3 gB; float gR, gM, gOpen, gVis, gWet, gPd, gSn, gGr; uniform vec3 uSunD, uSunC; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflZ, uPoolZ, uWind; vec3 gE, gN, gL;\n')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vU=aU*uUV.z+uUV.xy; vL=aL; vMat=aMat.x; vRole=aMat.y; vIns=0.;\n{ vec4 w=vec4(position,1.);\n#ifdef USE_INSTANCING\n w=instanceMatrix*w; vIns=float(gl_InstanceID);\n#endif\n vWP=(modelMatrix*w).xyz; }\n#ifdef PIECE\n transformed=(pM*vec4(position,1.)).xyz; vWP=transformed; vRP=position;\n#endif\n#ifdef ROOMV\n vRm=vec2(-1.,0.); vRl=vec4(0.); vRt=0.; if(uRmN>0){ float o_; int j_=rmFind(vWP,uLMon,o_); vRm=vec2(float(j_),o_); float s_; vec3 G_; vRt=roomMix(vWP,vWN,s_,G_); vRl=vec4(G_,s_)*vRt; }\n#endif\n');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD + SHADOW + FIRE + LAWN + '\nfloat gOut=0., gIn=0., gFo=0.;\nfloat gV0;\n#ifdef GLASS\nuniform vec3 uAmbU;\n#endif\n' + ROOM + '\n#ifdef PIECE\nvarying vec3 vRP, vRN;\n#endif\nuniform sampler2D uPics; uniform float uPicE;/*カモ*/ uniform sampler2D uDkW; uniform vec4 uDkBox; uniform float uDkOn;/*カモここまで*/ float gA=1.; varying vec3 vWP, vWN; varying vec2 vU, vL; flat varying float vMat; flat varying float vRole; varying float vIns; vec3 gB; float gR, gM, gOpen, gVis, gWet, gPd, gSn, gGr; uniform vec3 uSunD, uSunC; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflZ, uPoolZ, uWind; vec3 gE, gN, gL;\n' + PATS)
       .replace('#include <map_fragment>', SURF)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);')
@@ -171,11 +209,17 @@ const AO = /* glsl */`
 #ifndef GLASS
   if(uRmN>0) roomLit(vWP,normalize(vWN)*(gl_FrontFacing?1.:-1.),uLMon,gVis,gL,gRm);      // 壊した棟の中。塗りの初めで呼ぶと、結果を最後まで持ち続けることになり、部屋が無くても全部の面が 1.8 倍遅くなる（2026-12-26 に実測）
 #endif
-  float v=min(gVis/gV0,1.2), w_=clamp(gVis,0.,1.); reflectedLight.indirectDiffuse*=v;      // gV0: さえぎる物が無いときに、その向きの面が受ける割合（縦の壁は約半分）。環境の絵の側で向きは計算ずみなので、割り戻してから掛ける
+  float v=min(gVis/gV0,1.2), w_=clamp(gVis,0.,1.); reflectedLight.indirectDiffuse*=v*mix(vec3(1.),uAmbW,gIn);      // gV0: さえぎる物が無いときに、その向きの面が受ける割合（縦の壁は約半分）。環境の絵の側で向きは計算ずみなので、割り戻してから掛ける
   reflectedLight.indirectDiffuse+=vec3(.16,.15,.12)*uSunC*max(uSunD.z,0.)*(w_*(1.-w_)*1.4)*diffuseColor.rgb*RECIPROCAL_PI;      // 日なたの地面や壁からの照り返し（ひさしの下、通り抜けの中）
-  reflectedLight.indirectSpecular*=mix(min(1.,v*1.2),1.,gPd*.5); if(gGr>.5){ reflectedLight.indirectSpecular*=.12; reflectedLight.directSpecular*=.12; }
+  reflectedLight.indirectSpecular*=mix(min(1.,v*1.2),1.,gPd*.5); if(gIn>0.) reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,dot(reflectedLight.indirectSpecular,vec3(.2126,.7152,.0722))*vec3(1.04,1.,.93),gIn);      /* 部屋の中の面に映るのは、空の青ではなく、窓の光と部屋の色 */
+  if(gGr>.5){ reflectedLight.indirectSpecular*=.12; reflectedLight.directSpecular*=.12; }
 #ifdef GLASS
-  { float c_=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),5.), F_=.11+.89*c_; reflectedLight.indirectSpecular*=F_/(.04+.96*c_); totalEmissiveRadiance*=1.-F_; }
+  { float c_=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),5.), F_=.11+.89*c_; reflectedLight.indirectSpecular*=F_/(.04+.96*c_); totalEmissiveRadiance*=1.-F_;
+    // まわりの木立の映り込み: 環境の絵は空と地面だけなので、そのままだと境目が定規で引いたような水平線になる。高さの不ぞろいな木の帯で隠す
+    vec3 Rg=reflect(normalize(vWP-cameraPosition),normalize((vec4(normal,0.)*viewMatrix).xyz)); float hw_=0.; { float lv_=1., rl_=max(length(Rg.xy),.05), s_=2.6; for(int i=0;i<5;i++){ vec2 t_=topUV(vWP.xy+Rg.xy/rl_*s_); float zt=(t_.x<0.||t_.y<0.||t_.x>1.||t_.y>1.)?-99.:textureLod(uTop,t_,0.).r, k_=lv_*smoothstep(0.,.7,zt-vWP.z-Rg.z/rl_*s_); hw_=max(hw_,k_*smoothstep(.2,1.2,zt-vWP.z)); lv_-=k_; s_*=1.75; } }      // 映る向きを屋根の高さの地図でたどり、向かいの建物に当たるか（中庭・通りの向かい・室内から見た窓）
+    if(Rg.z>-.2&&Rg.z<.5){ float a_=atan(Rg.y,Rg.x)*.15915, n1=textureLod(uGrime,vec2(a_*3.,.31),3.).r, n2=textureLod(uGrime,vec2(a_*11.,.77),1.).b, n3=textureLod(uGrime,vec2(a_*20.,Rg.z*3.2),0.).b, e_=Rg.z+(n3-.5)*.05, h_=.05+.24*n1+.07*n2;
+      reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,F_*.3183*mix(vec3(.028,.042,.015),vec3(.080,.112,.040),n3)*(uAmbU*.7+uSunC*max(uSunD.z,0.)*.4),smoothstep(h_+.015,h_-.015,e_)*smoothstep(-.11,-.05,e_+(n2-.5)*.05)); }
+    reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,F_*.3183*vec3(.40,.39,.37)*(uAmbU*.42+uSunC*max(uSunD.z,0.)*.10),hw_); }
 #endif
 #ifdef WATER
   reflectedLight.indirectSpecular*=1.-step(.5,uReflOn)*step(uReflOn,1.5)*step(abs(vWP.z-uPoolZ),.3);
@@ -196,13 +240,13 @@ const AO = /* glsl */`
 
 const SURF = /* glsl */`
 { int id=int(vMat+.5); vec4 a=texelFetch(uTab,ivec2(0,id),0), b=texelFetch(uTab,ivec2(1,id),0), c=texelFetch(uTab,ivec2(2,id),0), d=texelFetch(uTab,ivec2(3,id),0);
-  gB=a.rgb; gR=a.a; gM=b.x; gE=vec3(0.); gL=vec3(0.); vec3 N0=normalize(vWN); if(!gl_FrontFacing) N0=-N0; gN=N0;
+  gB=a.rgb; gR=abs(a.a); gFo=step(a.a,-1e-4); gM=b.x; gE=vec3(0.); gL=vec3(0.); vec3 N0=normalize(vWN); if(!gl_FrontFacing) N0=-N0; gN=N0;
 #ifdef PIECE
   vec3 Np=normalize(vRN)*(gl_FrontFacing?1.:-1.), wp=vRP;
 #else
   vec3 Np=N0, wp=vWP;
 #endif
-  gV0=.5+.5*N0.z+.18*(.5-.5*N0.z); float kind=floor(d.w), form=fract(d.w)>.3?1.:0.; float dist=length(vViewPosition);
+  gV0=.5+.5*N0.z+.18*(.5-.5*N0.z); float kind=floor(d.w); gOut=max(step(8.5,kind)*step(kind,11.5),step(abs(kind-4.)+abs(b.y-5.),.5)); float form=fract(d.w)>.3?1.:0.; float dist=length(vViewPosition);
   // 光の地図: 棟は自分の地図、地面と置いた物は真上からの地図
   vec4 lm;
 #ifndef PIECE
@@ -220,10 +264,10 @@ const SURF = /* glsl */`
   // 目地
   vec2 uv=vU; vec2 fw=fwidth(uv)+1e-5; float var=0.;
   if(kind==8.){ vec2 q=wp.xy-vec2(14.1,-7.1); float r=length(q), j=floor(r/c.y); uv=vec2(atan(q.y,q.x)*(j+.5)*c.y+h11(j)*c.x,r); fw=vec2(length(fwidth(wp.xy)))+1e-5; kind=0.; }
-  float eD=9.; if(kind==9.){ uv=uv.yx; fw=fw.yx; }
-  if(c.x>0.){ vec2 cell=c.xy, p=uv/cell; p.x+=c.w*mod(floor(p.y),2.); vec2 i=floor(p), q=(fract(p)-.5)*cell, e=cell*.5-abs(q), jw=c.z/cell, W_=max(fw/cell,1e-4), pa=p+jw*.5+W_*.5, pb=p+jw*.5-W_*.5, k=1.-clamp((floor(pa)+min(fract(pa)/jw,1.)-floor(pb)-min(fract(pb)/jw,1.))*jw/W_,0.,1.); float far=clamp(max(fw.x/cell.x,fw.y/cell.y)*2.2-.35,0.,1.), f=k.x*k.y; eD=min(e.x,e.y); vec3 r=h32(i); var=(r.x-.5)*2.*d.y*(1.-far); if(d.y>.15) var-=step(.93,r.z+texture2D(uGrime,wp.xy/6.1).b*.12)*.42*(1.-far);
+  float eD=9.; vec2 kc=vec2(0.), kq=vec2(0.); vec3 kr=vec3(.37,.61,.13); if(kind==9.||(kind>12.5&&form>.5)){ uv=uv.yx; fw=fw.yx; }      // 室内の木目は、.5 が付いていれば向きを入れかえる
+  if(c.x>0.){ vec2 cell=c.xy, p=uv/cell; p.x+=kind>12.5?(kind<13.5?h11(floor(p.y)*7.31+a.r*91.):0.):c.w*mod(floor(p.y),2.); vec2 i=floor(p), q=(fract(p)-.5)*cell, e=cell*.5-abs(q), jw=c.z/cell, W_=max(fw/cell,1e-4), pa=p+jw*.5+W_*.5, pb=p+jw*.5-W_*.5, k=1.-clamp((floor(pa)+min(fract(pa)/jw,1.)-floor(pb)-min(fract(pb)/jw,1.))*jw/W_,0.,1.); float far=clamp(max(fw.x/cell.x,fw.y/cell.y)*2.2-.35,0.,1.), f=k.x*k.y; eD=min(e.x,e.y); vec3 r=h32(i); kc=i; kq=q; kr=r; var=(r.x-.5)*2.*d.y*(1.-far); if(d.y>.15) var-=step(.93,r.z+texture2D(uGrime,wp.xy/6.1).b*.12)*.42*(1.-far);
     gB*=mix(d.x,1.,f)*(1.+var); float ed=(1.-smoothstep(c.z*.5,c.z*.5+min(cell.x,cell.y)*.10,min(e.x,e.y)))*(1.-far)*clamp(.004/max(fw.x,fw.y),0.,1.); gB*=1.-ed*.12;
-    if(form>.5){ vec2 t=(fract(uv/vec2(.6,.45))-.5)*vec2(.6,.45); float l=length(t+(r.xy-.5)*.01), w=max(fw.x,fw.y); gB*=1.-.72*(1.-smoothstep(.012-w*.5,.015+w,l))*clamp(1.6-w/.012,0.,1.); }
+    if(form>.5&&kind<12.){ vec2 t=(fract(uv/vec2(.6,.45))-.5)*vec2(.6,.45); float l=length(t+(r.xy-.5)*.01), w=max(fw.x,fw.y); gB*=1.-.72*(1.-smoothstep(.012-w*.5,.015+w,l))*clamp(1.6-w/.012,0.,1.); }
     vec2 g=sign(q)*(1.-smoothstep(c.z*.5,c.z*.5+.006,e))*(1.-far)*.35*step(d.x,.6)*clamp(.006/max(fw.x,fw.y),0.,1.); if(dist<30.){ vec3 dx=dFdx(vWP), dy=dFdy(vWP); vec2 ux=dFdx(uv), uy=dFdy(uv); float dt=ux.x*uy.y-ux.y*uy.x; if(abs(dt)>1e-12){ vec3 tu=(dx*uy.y-dy*ux.y)/dt, tv=(dy*ux.x-dx*uy.x)/dt; gN=normalize(gN+(normalize(tu)*g.x+normalize(tv)*g.y)*.6); } } }
   // 細かい模様と、大きなむら
   if(b.y>.5){ vec3 t=texture(uDet,vec3(uv/b.z,b.y)).rgb; float l=t.r*2.; vec3 t2=texture(uDet,vec3(uv/(b.z*5.3)+.37,b.y)).rgb; l=mix(l,l*t2.r*2.,.35); gB*=mix(1.,l,b.w); vec2 n=(t.gb*2.-1.)*b.w*1.1*smoothstep(40.,4.,dist); vec3 dx=dFdx(vWP), dy=dFdy(vWP); vec2 ux=dFdx(uv), uy=dFdy(uv); float dt=ux.x*uy.y-ux.y*uy.x; if(abs(dt)>1e-12&&dist<40.){ vec3 tu=normalize((dx*uy.y-dy*ux.y)/dt), tv=normalize((dy*ux.x-dx*uy.x)/dt); gN=normalize(gN+tu*n.x+tv*n.y); } }
@@ -231,7 +275,8 @@ const SURF = /* glsl */`
   gB*=mix(1.,(.90+.20*g1.b)*(.92+.16*g2.b),por*(kind==4.?.6:1.)*.8);
   // 空き地: 土の出た所・わだち・雑草（tools/web_lots.py の地図）。雑草の葉は green.js が生やす
   // 本の背: 箱 1 つに 2〜4 cm 幅の本を並べる。色は箱の色を中心に散らし、題の帯・下の札・すき間の暗さを付ける
-  if(kind>11.5){ if(abs(Np.z)>.5) gB=vec3(.62,.58,.49)*(.8+.2*h11(floor(vU.x*160.))); else { float s=floor(wp.z*2.7)*3.+floor(a.r*61.), x=(vU.x+.0075*sin(vU.x*83.+s*5.))/.029, i=floor(x), f=x-i, fr=clamp(fwidth(x)*1.7-.45,0.,1.); vec3 r=h32(vec2(i+s*17.,s+3.)), t=h32(vec2(s*7.+i,i*3.+11.));
+  if(kind>12.5) roomPat(kind,uv,fw,c,kc,kq,c.x>0.?kr:h32(vec2(vIns*1.3+1.,float(id))),dist);
+  else if(kind>11.5){ if(abs(Np.z)>.5) gB=vec3(.62,.58,.49)*(.8+.2*h11(floor(vU.x*160.))); else { float s=floor(wp.z*2.7)*3.+floor(a.r*61.), x=(vU.x+.0075*sin(vU.x*83.+s*5.))/.029, i=floor(x), f=x-i, fr=clamp(fwidth(x)*1.7-.45,0.,1.); vec3 r=h32(vec2(i+s*17.,s+3.)), t=h32(vec2(s*7.+i,i*3.+11.));
     vec3 C=mix(gB,r.z>.45?vec3(.56,.53,.46)*(.55+.6*r.y):.10+.13*cos(6.2832*(r.y+vec3(0.,.36,.62))),step(.42,r.x)); float v=vU.y, bd=step(.115+.05*t.x,v)*step(v,.145+.07*t.x+.03*t.y); C=mix(C,mix(vec3(.60,.56,.46),vec3(.035),step(.2,dot(C,vec3(.33)))),bd*step(.35,t.z)*.7); C=mix(C,vec3(.70,.70,.67),step(.014,v)*step(v,.042)*step(.12,t.y)*step(.1,f)*step(f,.9)*.9);
     C*=mix(.16,1.,smoothstep(0.,.10,min(f,1.-f)))*mix(1.,.62,smoothstep(.0,.9,abs(f-.5)*1.1)); gB=mix(C,mix(gB,vec3(.26,.24,.21),.45)*.86,fr); } }
   else if(kind>10.5){ float so,tl; vec3 L_=lawnCol(wp.xy,so,tl); vec2 t=(wp.xy-uTopBox.xy)/uTopBox.zw; float gk=texture2D(uGrs,t).r, tn=texture2D(uTurf,t).g*2.-1., n3=.5*(texture2D(uGrime,wp.xy/3.1).b+texture2D(uGrime,mat2(.8,.6,-.6,.8)*wp.xy/4.7+.4).b), n5=texture2D(uGrime,mat2(.6,-.8,.8,.6)*wp.xy/11.3+.7).b, n4=mix(texture2D(uGrime,mat2(.96,.28,-.28,.96)*wp.xy/.83).b,texture2D(uGrime,mat2(.6,.8,-.8,.6)*wp.xy/1.27+.2).b,smoothstep(.35,.65,n5)), nr=smoothstep(26.,5.,dist);
@@ -256,7 +301,7 @@ const SURF = /* glsl */`
     float bl=step(.62,rn.z)*step(sz.y*(.25+.6*rn.y),q.y)*(1.-vo); vec3 blc=vec3(.62,.62,.58)*(.8+.2*sin(q.y*250.)*smoothstep(12.,3.,dist)); vec3 amb=uHaze.rgb; vec3 inn=col*(amb*dayl*2.2+warm*il*mix(.55,1.0,uLamp)*.30)+gl*lit*warm*mix(1.1,.26,uLamp)*.55; inn=mix(inn,blc*(amb*.32*gVis+warm*il*.12),bl);
     gE+=inn*.88*(1.-b.w); gB=vec3(.012); gR=.03; gM=0.; gVis=mix(gVis,1.,.3)*(1.-.75*b.w); }      // b.w = ガラスの色の濃さ
 #endif
-  if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):uRmN>0&&all(greaterThan(vWP,uRmLo))&&all(lessThan(vWP,uRmHi))?(1.-uLamp)*1.7:0.)); gB=vec3(.8); }
+  if(kind==3.){ gE+=vec3(1.,.90,.74)*(uLamp*4.+.06+(uLMon>.5?(1.-uLamp)*2.4*smoothstep(.18,.03,lm.a):uRmN>0&&all(greaterThan(vWP,uRmLo))&&all(lessThan(vWP,uRmHi))?(1.-uLamp)*3.4:0.)); gB=vec3(.8); }
   if(uWet>0.){ float up=smoothstep(.25,.8,N0.z); float side=(.12+.45*g1.r)*smoothstep(0.,.6,1.-abs(N0.z)); gWet=mix(side*.8,1.,up)*gOpen*uWet; float flat_=smoothstep(.985,.9985,N0.z); gPd=(kind==4.?0.:1.)*flat_*gOpen*smoothstep(.59-.22*uWet,.46-.22*uWet,g1.b*.6+g2.b*.4)*step(.2,uWet)*uWet; float dk=gWet*por; gB=mix(gB,gB*gB*1.15,.5*dk)*(1.-.28*dk); gR=mix(gR,.22,gWet*.75); gR=mix(gR,.02,gPd); gN=normalize(mix(gN,N0,max(gPd,gWet*.35))); gB*=1.-.45*gPd; if(uRain>0.&&dist<45.){ vec2 w=ripple(wp.xy,uTime)*gPd*uRain*smoothstep(45.,8.,dist); gN=normalize(gN+vec3(w,0.)); } }
   if(uSnow>0.){ float e=(g1.r-.5)*.5+(g2.r-.5)*.4; gSn=smoothstep(.46,.70,Np.z+e*.30)*gOpen*smoothstep(0.,.25,uSnow-(.5-g2.b)*.35); vec3 rs=N0.z>.8&&kind!=2.&&gSn>0.?roadSn(vWP):vec3(0.); gB*=1.-.42*rs.x; gR=mix(gR,.24,rs.x*.75); gSn*=1.-rs.x; gB=mix(gB,mix(vec3(.86,.885,.92),vec3(.30,.302,.30),clamp((rs.y+rs.x*.6)*(.80+.5*(g2.b-.4)),0.,.92)),gSn); gR=mix(gR,.62,gSn); gM*=1.-gSn; gE*=1.-gSn; vec2 k=(texture2D(uGrime,wp.xy/3.1).rg-texture2D(uGrime,wp.xy/3.1+.013).rg)*.30+(texture2D(uGrime,wp.xy/19.).rg-texture2D(uGrime,wp.xy/19.+.02).rg)*.45; gN=normalize(mix(gN,normalize(N0+vec3(k*(1.-.5*rs.z),0.)),gSn));
     if(dist<60.){ float hs=.05*(1.-rs.x)*(1.-.35*rs.z); vec3 q1=dFdx(wp), q2=dFdy(wp), c1=cross(q2,gN), c2=cross(gN,q1); float dt=dot(q1,c1); vec3 gd=sign(dt)*(dFdx(hs)*c1+dFdy(hs)*c2)/max(abs(dt),1e-7); float gl=length(gd); gN=normalize(gN-gd*min(1.,.7/max(gl,1e-4))*step(1e-5,max(rs.y,rs.x))*smoothstep(60.,30.,dist)); } }

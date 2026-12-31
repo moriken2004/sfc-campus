@@ -74,7 +74,7 @@ export class Cut {
   constructor(map) {
     this.map = map; const J = map.J, n = this.n0 = J.mats.length, K = Object.keys(FX), t0 = U.uTab.value.image.data, A = new Float32Array((n + K.length) * 16); A.set(t0.subarray(0, n * 16));
       K.forEach((k, i) => A.set(FX[k], (n + i) * 16));      // 材質の表の後ろに行を足す
-    const tab = new T.DataTexture(A, 4, n + K.length, T.RGBAFormat, T.FloatType); tab.needsUpdate = true; U.uTab.value = tab; J.mats.push(...K); this.mi = new Map(J.mats.map((k, i) => [k, i])); this.kd = new Map();
+    const tab = new T.DataTexture(A, 4, n + K.length, T.RGBAFormat, T.FloatType); tab.needsUpdate = true; U.uTab.value = tab; J.mats.push(...K); this.mi = new Map(J.mats.map((k, i) => [k, i]).reverse()); this.kd = new Map();
       this.fx = KINDS.map(k => this.mat('fx_' + k)); this.fxb = this.fx.slice(); this.fxb[KINDS.indexOf('soil')] = this.mat('fx_soil');
     const R = this.R = new Float32Array(ROWS * 16); for (let i = 0; i < ROWS; i++) R[i * 16] = R[i * 16 + 5] = R[i * 16 + 10] = R[i * 16 + 15] = 1; this.pc = new T.DataTexture(R, 4, ROWS, T.RGBAFormat, T.FloatType);
       this.pc.needsUpdate = true; U.uPc.value = this.pc;
