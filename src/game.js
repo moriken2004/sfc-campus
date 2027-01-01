@@ -207,8 +207,16 @@ let calm = false, idle = false /* 隠れている間は描かない */; const se
   const tw = window.settled = {}; let t = performance.now(); const T_ = k => { const n = performance.now(); tw[k] = Math.round(n - t); t = n; };
   try { await till(() => !loading); T_('人'); feet.make(); let ok = 0; indoor().then(() => innerP).catch(() => { }).then(() => { ok = 1; }); await till(() => ok); T_('室内'); calm = true; await till(() => ducks !== 0); T_('カモ');
     if (!over() && window.show0?.both) { await Promise.race([show0.both(S).catch(() => { }), Z(Math.max(0, end - performance.now()))]); T_('計算プログラム'); } idle = false; for (let i = 1; i <= 6 && !over(); i++) { P.yaw = y + i * Math.PI / 3; await fr(); await fr(); } P.yaw = y; T_('ぐるり');
-    const g = []; let a = await fr(); while (!over()) { const b = await fr(); g.push(b - a); a = b; const l = g.slice(-4), M = Math.max(...l); if (l.length > 3 && (M < 70 || M < Math.min(...l) * 1.5)) break; } T_('落ち着き'); } finally { calm = true; idle = false; P.yaw = y; } };
-{ const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else setTimeout(() => settle().catch(e => console.info('用意の途中で始める: ' + e.message)).then(() => { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); })); }
+    const g = []; let a = await fr(); while (!over()) { const b = await fr(); g.push(b - a); a = b; const l = g.slice(-4), M = Math.max(...l); if (l.length > 3 && (M < 70 || M < Math.min(...l) * 1.5)) break; } T_('落ち着き');
+    // 画面の細かさも、ここで決めておく（始めてから変えると、変えるたびに止まる）。落としても速くならなければ、元のまま
+    // 隠れている間は、コマの間隔では GPU の重さが分からない。描き終わるまで待って計り、細かさ 1 と 0.5 の時間から、1 コマ 34 ms に収まる細かさを決める
+    const gl = R.getContext(), px = new Uint8Array(4), one = () => { const t = performance.now(); draw(1 / 60, 0); R.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+    const take = async () => { one(); await fr(); const l = []; for (let i = 0; i < 3; i++) { l.push(one()); await fr(); } return Math.min(...l); }, put = f => { fine = f; R.setPixelRatio(PR * f); rest = 1500; paceWas = null; };
+    const m = await take(); tw.コマ = [Math.round(m)];
+    if (m > 38 && fine > .5) { const f0 = fine; put(f0 * .5); const k = await take(), b = (m - k) / .75; tw.コマ.push(Math.round(k)); if (b < m * .2) { put(f0); paceHold = 8000; } else put(Math.max(.5, f0 * Math.sqrt(Math.min(1, Math.max(0, (34 - m + b) / b))))); await fr(); }
+    tw.細かさ = +fine.toFixed(2); T_('細かさを決める'); } finally { calm = true; idle = false; P.yaw = y; } };
+{ const L = $('#load'), go = () => { L.classList.add('out'); if (warmT > 0) warmT = 6;      // 始めた直後の数秒は、演出の用意と重ねない
+    setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else setTimeout(() => settle().catch(e => console.info('用意の途中で始める: ' + e.message)).then(() => { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); })); }
   Object.assign(window, { apply, st, step, look, foot, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: () => ready() });
 if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').map(Number)); P.fly = true; P.p.set(...e); const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; P.yaw = Math.atan2(d[1], d[0]);
   P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
