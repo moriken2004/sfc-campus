@@ -141,10 +141,10 @@ export function look(dt) {
   const m = $('meta[name=viewport]'), v = m.content, V = window.visualViewport; let w = 0; const back = () => { if (w || !V || V.scale < 1.01) return; w = 1; m.content = v.replace('maximum-scale=1', 'minimum-scale=1,maximum-scale=1.001'); scrollTo(0, 0); setTimeout(() => { m.content = v; w = 0; }, 60); };
   V?.addEventListener('resize', () => setTimeout(back, 350)); }
 // ── 壊す: 種類を選び、狙って押す。部品（fx/）は、初めて選んだときに読み込む
-let show = null, kind = '', mode = 'implode', hold = null, getting = null; const bar = $('#fx');
-const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const { Show } = await import('./fx/show.js');
-  show = window.show = await Show.create({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);/*カモ*/ { const f = show.fire; show.fire = function (k, h, ...a) { if (ducks) ducks.bang(h?.p); return f.call(this, k, h, ...a); }; }/*カモここまで*/
-  side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = null; console.error(e); throw e; });
+let show = null, kind = '', mode = 'implode', hold = null, getting = null, inner = null; const bar = $('#fx');
+const indoor = () => inner ||= import('./fx/show.js').then(({ Show }) => { const s = window.show0 = new Show({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); s.inner(); return s; });      // 建物の中を見せる部品（始めの画面が出ている間に読む）
+const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const s = await indoor(); await s.load(); show = window.show = s; show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);/*カモ*/ { const f = show.fire; show.fire = function (k, h, ...a) { if (ducks) ducks.bang(h?.p); return f.call(this, k, h, ...a); }; }/*カモここまで*/
+  side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = inner = null; if (window.show0?.peek) show0.peek.early = false; console.error(e); throw e; });
 // 当たり判定の木は幹だけなので、葉の茂った所（卵形とみなす）に当たるかを別に調べる
 const crown = (o, d, m) => {
   const V = map.veg, I = V?.I; if (!I) return null; const hh = d.x * d.x + d.y * d.y; let b = m, r = null; for (let i = 0; i < V.M; i++) {
@@ -238,7 +238,7 @@ const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.
   const set = (f, w) => { paceWas = w ? [fine, ma] : null; fine = f; rest = 1200; R.setPixelRatio(PR * fine); };
   if (paceWas) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
   if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
-let warmT = 3; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at') || loading || $('#load') || (warmT -= real) > 0) return; ready().catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
+let warmT = 3, warmX = 8; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at')) return; if (!inner) indoor().catch(() => { inner = null; }); if (loading || $('#load') || !window.show0?.peek?.pic && (warmX -= real) > 0 /* 室内の用意が先 */ || (warmT -= real) > 0) return; ready().catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
 let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; draw(dt, sim(dt));
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
 window.sim1 = sim; window.draw1 = draw; window.nearFit_ = nearFit; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);

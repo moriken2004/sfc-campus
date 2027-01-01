@@ -68,9 +68,9 @@ export class Inside {
   // 計算プログラムの下ごしらえ用の、1 つだけの形（show.js が試し描きして、すぐ捨てる）
   probe() { const z = this.Z.find(z => z.items.length); if (!z) return null; const w = new Moving(this.map, 'probe', [this.placed(z.b, z.items[0])]); w.o.visible = false; return w; }
   // 近くの棟を読み、近くの区画を先に組む。組んだまま使わない物は、遠い順に片づける
-  near(e) { this.voids(e);
-    let b = null, bd = this.low ? 60 : 95; for (const z of this.Z) { if (this.B[z.b]?.p) continue; const d = this.gap(z, e); if (d < bd) { bd = d; b = z.b; } } if (b) { this.fetch(b); return null; }
-    const L = [], R = this.low ? 20 : 32, M = this.low ? 2 : 5; let q = null; for (const z of this.Z) { if (z.on || z.dead || !this.ok(z) || !z.items.length) continue; const d = this.gap(z, e) + max(0, z.z[0] - e.z, e.z - z.z[1]) * 1.5; if (z.pre) L.push([d, z]); else if (d < R && (!q || d < q[0])) q = [d, z]; }
+  near(e) { if (this.still) return null; this.voids(e);
+    let b = null, bd = this.low ? 100 : 160; for (const z of this.Z) { if (this.B[z.b]?.p) continue; const d = this.gap(z, e); if (d < bd) { bd = d; b = z.b; } } if (b) { this.fetch(b); return null; }
+    const L = [], R = this.low ? 36 : 50, M = this.low ? 2 : 5; let q = null; for (const z of this.Z) { if (z.on || z.dead || !this.ok(z) || !z.items.length) continue; const d = this.gap(z, e) + max(0, z.z[0] - e.z, e.z - z.z[1]) * 1.5; if (z.pre) L.push([d, z]); else if (d < R && (!q || d < q[0])) q = [d, z]; }
     L.sort((a, b) => b[0] - a[0]); if (L.length && (L[0][0] > R + 25 || L.length >= M && q && L[0][0] > q[0] + 6)) { const z = L[0][1]; z.pre.w.off(); z.pre = null; L.shift(); } return q && L.length < M ? q[1] : null; }
   open(z, lite = false) {      // lite = 崩れる棟の家具だけがほしいとき（動かない形と、足もとの影は作らない）
     if (z.on) return z.on; const p = this.prep(z, true), on = z.on = { h: null, items: [], own: null }, C = this.map.col;
