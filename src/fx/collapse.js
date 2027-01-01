@@ -204,7 +204,9 @@ export class Collapse {
       return [f(V, 2, 0) * us + uo[0], f(V, 2, 1) * us + uo[1], f(L, 2, 0) / 65535, f(L, 2, 1) / 65535, f(N, 4, 0) / 127, f(N, 4, 1) / 127, f(N, 4, 2) / 127]; };
     const thick = () => { const h = C.ray({ x: cx - tN[0] * .004, y: cy - tN[1] * .004, z: cz - tN[2] * .004 }, { x: -tN[0] || 1e-9, y: -tN[1] || 1e-9, z: -tN[2] || 1e-9 }, 1.2);
       if (h && !h.tree && h.n[0] * tN[0] + h.n[1] * tN[1] + h.n[2] * tN[2] < -.4) { TH = h.t + .004; SH = false; } else if (C.twin(cx, cy, cz, tN) || tN[2] < -.3 && !C.ray({ x: cx, y: cy, z: cz + .02 }, { x: 1e-9, y: 1e-9, z: 1 }, 60)) { SH = false; TH = .05; }      // 表と裏が同じ位置にある薄い板。裏の面に厚みを付けると、屋根の上や壁の外に、もとは無いコンクリートの面が出る
-      else { SH = true; TH = THICK[A.rn] || .1; } };
+      else { SH = true; TH = THICK[A.rn] || .1; let g = h, t = .004;          // 室内を読みこんでいると、屋根の裏のすぐ上に天井の板がある。同じ向きの板は通り越して、向かいの面までの厚みを見る（突き抜けると、屋根の上にコンクリートの面が出る）
+        for (let i = 0; i < 4 && g && !g.tree; i++) { const d = g.n[0] * tN[0] + g.n[1] * tN[1] + g.n[2] * tN[2]; t += g.t; if (d < -.4) { if (t < TH + .02) { SH = false; TH = t; } break; } if (d < .4 || t > TH) break;
+          t += .004; g = C.ray({ x: cx - tN[0] * t, y: cy - tN[1] * t, z: cz - tN[2] * t }, { x: -tN[0] || 1e-9, y: -tN[1] || 1e-9, z: -tN[2] || 1e-9 }, TH + .05); } } };
     const put = (g, s, stay) => {
       if (!stay && g.E.length > 2 && small(g)) return bit(g, s);
       const O = shape(A.lm, A.o), V = g.V, E = g.E, k = E.length, B = O.nv, jag = E.some(e => e >= 0), Q = [], row = stay ? j.stay : s.row; if (jag && TH < 0) thick(); O.room(k * 40 + 40, k * 120 + 60);
