@@ -12,7 +12,7 @@ const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), V3 = T.Vector3, UP 
 const KIND = [[/^car/, 1150, 'fly'], [/^bus$/, 10500, 'fly'], [/^liner/, 16000, 'fly'], [/^bike_unit/, 45, 'fly'], [/^bike/, 16, 'fly'], [/^bench/, 60, 'fly'], [/^chair/, 6, 'fly'], [/^table_cafe/, 14, 'fly'],
   [/^(table|set_deck)/, 48, 'fly'], [/^(wall_lamp|lamp_box|lamp_slab)/, 9, 'fly'], [/^lamp/, 95, 'post'], [/^pole_elec/, 900, 'post'], [/^(sign|board50|mirror)/, 32, 'post'], [/^mapb/, 90, 'post'],
   [/^bus_(pole|stop)/, 40, 'post'], [/^wboard/, 20, 'fly'], [/^aframe/, 8, 'fly'], [/^trash/, 14, 'fly'], [/^cone/, 2.5, 'fly'], [/^drum/, 10, 'fly'], [/^vending/, 330, 'fly'], [/^planter/, 95, 'fly'],
-  [/^hyd/, 70, 'post'], [/^bollard(?!_c)/, 32, 'post'], [/^stake/, 2, 'fly'], [/^ac_out/, 45, 'fly'], [/^slide/, 130, 'fly'], [/^(nobi|yabu|kaya|kusa|reed|fall|sap|fanbank)/, 1, 'weed']];
+  [/^hyd/, 70, 'post'], [/^bollard(?!_c)/, 32, 'post'], [/^stake/, 2, 'fly'], [/^ac_out/, 45, 'fly'], [/^slide/, 130, 'fly'], [/^pergola/, 120, 'fly'], [/^(nobi|yabu|kaya|kusa|reed|fall|sap|fanbank)/, 1, 'weed']];
 
 const VX = 'attribute vec4 aX, aB; varying vec4 vX, vB; varying float vLz;\n',
   BEND = 'vec4 w=im*vec4(position*uPS,1.); vX=aX; vB=aB; vLz=position.z*uPS*sz; { float u=vLz/max(aB.z,.5); vec2 b=aB.xy*u; w.xyz+=vec3(b*vLz,-dot(b,b)*vLz*.55); }';

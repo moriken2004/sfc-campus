@@ -5,7 +5,7 @@
 import * as T from '../../lib/three.module.min.js';
 import * as R from '../../lib/rapier/rapier.es.js';
 import { U, uber, pieceDepth } from '../uber.js';
-import { Out, rng, noise } from './cutwork.js';
+import { Out, rng, noise } from './cutwork.js'; import { top as dTop, ceil as dCeil } from './deck.js';
 
 const { min, max, abs, floor, ceil, round, hypot, PI, sin, cos, exp, sqrt } = Math, clamp = (x, a, b) => min(b, max(a, x)), H0 = 1 / 60, G = 9.81, W_ = .8, LIM = 250, LIVE = 260,
   sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
@@ -203,7 +203,8 @@ export class Collapse {
       f = (Q, w, k) => Q[a * w + k] * b0 + Q[b * w + k] * b1 + Q[c * w + k] * b2;
       return [f(V, 2, 0) * us + uo[0], f(V, 2, 1) * us + uo[1], f(L, 2, 0) / 65535, f(L, 2, 1) / 65535, f(N, 4, 0) / 127, f(N, 4, 1) / 127, f(N, 4, 2) / 127]; };
     const thick = () => { const h = C.ray({ x: cx - tN[0] * .004, y: cy - tN[1] * .004, z: cz - tN[2] * .004 }, { x: -tN[0] || 1e-9, y: -tN[1] || 1e-9, z: -tN[2] || 1e-9 }, 1.2);
-      if (h && !h.tree && h.n[0] * tN[0] + h.n[1] * tN[1] + h.n[2] * tN[2] < -.4) { TH = h.t + .004; SH = false; } else { SH = true; TH = THICK[A.rn] || .1; } };
+      if (h && !h.tree && h.n[0] * tN[0] + h.n[1] * tN[1] + h.n[2] * tN[2] < -.4) { TH = h.t + .004; SH = false; } else if (C.twin(cx, cy, cz, tN) || tN[2] < -.3 && !C.ray({ x: cx, y: cy, z: cz + .02 }, { x: 1e-9, y: 1e-9, z: 1 }, 60)) { SH = false; TH = .05; }      // 表と裏が同じ位置にある薄い板。裏の面に厚みを付けると、屋根の上や壁の外に、もとは無いコンクリートの面が出る
+      else { SH = true; TH = THICK[A.rn] || .1; } };
     const put = (g, s, stay) => {
       if (!stay && g.E.length > 2 && small(g)) return bit(g, s);
       const O = shape(A.lm, A.o), V = g.V, E = g.E, k = E.length, B = O.nv, jag = E.some(e => e >= 0), Q = [], row = stay ? j.stay : s.row; if (jag && TH < 0) thick(); O.room(k * 40 + 40, k * 120 + 60);
@@ -317,9 +318,10 @@ export class Collapse {
   *inner(j, O, id, slab, grow) {
     const { q, PL } = j, h1 = (a, b, c) => { const s = sin(a * 12.99 + b * 78.23 + c * 37.7) * 43758.5; return s - floor(s); };
     // 凸な多角形の板。m = [上, 下, 側面] の材質
-    const prism = (L, z0, z1, m, s, only = 0) => {
+    const prism = (L, z0, z1, m, s, only = 0, E = null) => {
+      this.log?.push({ L, z0, z1, only, kind: this.lk, p: this.lp });
       const n = L.length / 2, Q = []; for (let i = 0; i < n; i++) { const a = [L[i * 2], L[i * 2 + 1]], b = [L[(i + 1) % n * 2], L[(i + 1) % n * 2 + 1]], dx = b[0] - a[0], dy = b[1] - a[1],
-        l = hypot(dx, dy), k = l > 1.2 && !only ? min(7, ceil(l / .8)) : 1; let nx = dy / (l || 1), ny = -dx / (l || 1); if (nx + ny * 1.37 < 0) { nx = -nx; ny = -ny; } Q.push(a);
+        l = hypot(dx, dy), k = l > 1.2 && !only && (!E || E[i] >= 0) ? min(7, ceil(l / .8)) : 1; let nx = dy / (l || 1), ny = -dx / (l || 1); if (nx + ny * 1.37 < 0) { nx = -nx; ny = -ny; } Q.push(a);
         for (let u = 1; u < k; u++) { const t = u / k, x = a[0] + dx * t, y = a[1] + dy * t,
         d = ((noise(x * 1.7 + 5, y * 1.7, z0 * .7) - .5) * 2.4 + (noise(x * 5.3, y * 5.3 + 3, z0) - .5) * 1.2) * min(.20, l * .05) * min(1, t * (1 - t) * 6); Q.push([x + nx * d, y + ny * d]); } }
       const k = Q.length, x = Q.reduce((s, p) => s + p[0], 0) / k, y = Q.reduce((s, p) => s + p[1], 0) / k; O.room(k * 8 + 4, k * 18);
@@ -329,40 +331,49 @@ export class Collapse {
       if (!only) for (let i = 0; i < k; i++) { const p = Q[i], r = Q[(i + 1) % k], ex = r[0] - p[0], ey = r[1] - p[1], l = hypot(ex, ey) || 1, b = O.nv, s0 = p[0] * .8 + p[1];
         for (const [a, z, u] of [[p, z0, 0], [r, z0, l], [r, z1, l], [p, z1, 0]]) O.vert(a[0], a[1], z, ey / l, -ex / l, 0, m[2], 0, s0 + u, z, 0, 0, s.row); O.tri(b, b + 1, b + 2); O.tri(b, b + 2, b + 3); }
     }, ccw = L => { let s = 0; for (let i = 0; i < L.length; i += 2) { const k = (i + 2) % L.length; s += L[i] * L[k + 1] - L[k] * L[i + 1]; }
-      return s > 0 ? L : L.reduce((o, _, i) => i % 2 ? o : [L[i], L[i + 1], ...o], []); }, cutP = (L, s) => { let g = flat(L); for (const e of s.pl) if (!(g = clip(g, PL[e], e))) return null;
-      const o = []; for (let i = 0; i < g.V.length; i += 5) o.push(g.V[i], g.V[i + 1]); return o; };
+      return s > 0 ? L : L.reduce((o, _, i) => i % 2 ? o : [L[i], L[i + 1], ...o], []); }, cutP = (L, s, z) => { let g = flat(L); if (z) for (const e of z.pl) if (!(g = clip(g, PL[e], e))) return null; for (const e of s.pl) if (!(g = clip(g, PL[e], e))) return null;
+      const o = []; for (let i = 0; i < g.V.length; i += 5) o.push(g.V[i], g.V[i + 1]); o.E = g.E; return o; };
     const rect = (a, b, w) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = hypot(dx, dy) || 1, x = -dy / l * w, y = dx / l * w;
       return ccw([a[0] + x, a[1] + y, a[0] - x, a[1] - y, b[0] - x, b[1] - y, b[0] + x, b[1] + y]); }, box = (L, z0, z1, m, s) => prism(L, z0, z1, m, s);
     const I = this.rooms?.inside, air = (z, h) => !!I?.hole?.(z.c[0], z.c[1], h);      // 吹き抜けの中には、床も間仕切りも足さない
-    for (const p of j.parts) {
-      const fl = p.fk, lab = /lab|office|lib|lobby/.test(p.use), top = p.use === 'gym' ? id.wood : lab ? id.carpet : id.floor; let used = 0;
+    for (const p of j.parts) { this.lp = p;
+      const fl = p.fk, dk = this.rooms?.deck?.of(p), lab = /lab|office|lib|lobby/.test(p.use), top = p.use === 'gym' ? id.wood : lab ? id.carpet : id.floor; let used = 0;
       for (const z of p.z) if (!z.wall) {
-        const L = ccw(z.poly), e = L.length / 2; if (!p.on) { const s = { row: j.stay, lo: [0, 0, 0], hi: [0, 0, 0], P: { c: [0, 0, 0], e1: [1, 0, 0], e2: [0, 1, 0], e3: [0, 0, 1] } };
-          prism(L, p.lv[0].z - .4, p.lv[0].z - .01, [top, id.conc, id.conc], s); }
-        for (let u = 1; u < fl.length; u++) { const k = fl[u], l = p.lv[k]; if (!l.roof && air(z, l.z)) continue; const P = slab(z, k), H_ = l.z - p.lv[fl[u - 1]].z, zt = l.z - (l.roof ? .06 : .005), light = p.use === 'gym' && l.roof,
-          tk = light ? .1 : .24; for (const s of P.S) { const a = cutP(L, s); if (!a) continue; const t = !l.roof && lab && h1(z.i, k, 3) < .6 ? id.carpet : l.roof ? id.conc : top;
-          prism(a, zt - tk, zt, [t, light ? id.steel : id.conc, id.conc], s); if (!light) for (let i = 0; i < a.length; i += 2) {
-          const k = (i + 2) % a.length, ex = a[k] - a[i], ey = a[k + 1] - a[i + 1], l = hypot(ex, ey); if (l < .8) continue;
+        const L = ccw(z.poly), e = L.length / 2;
+        // この柱の間で、床と天井が本当にある所（deck.js の表）。全部がそうなら、もとの多角形のまま 1 枚にする。R = [{ L 多角形, t 表の値, all }]
+        const S_ = L.reduce((b, _, i) => { if (i % 2) return b; const x = L[i] - p.c[0], y = L[i + 1] - p.c[1], u = x * p.t[0] + y * p.t[1], v = x * p.b[0] + y * p.b[1]; return [min(b[0], u), min(b[1], v), max(b[2], u), max(b[3], v)]; }, [1e9, 1e9, -1e9, -1e9]),
+          real = f => !dk ? [{ L, all: true }] : dk.rects(f, ...S_).map(([a, b, c, d, t, all]) => ({ t, all, L: all ? L : ccw([...p.X(a, b), ...p.X(c, b), ...p.X(c, d), ...p.X(a, d)]) }));
+        if (!p.on) { const s = { row: j.stay, lo: [0, 0, 0], hi: [0, 0, 0], P: { c: [0, 0, 0], e1: [1, 0, 0], e2: [0, 1, 0], e3: [0, 0, 1] } };
+          this.lk = 'base'; for (const q of real(0)) { const a = q.all ? L : cutP(q.L, { pl: [] }, z), zt = p.lv[0].z + (q.t ? min(0, dTop(q.t)) : 0) - .01; if (a) prism(a, zt - .39, zt, [top, id.conc, id.conc], s, 0, q.all ? null : a.E); } }
+        for (let u = 1; u < fl.length; u++) { const k = fl[u], l = p.lv[k]; if (!dk && !l.roof && air(z, l.z)) continue; const RR = real(u); if (!RR.length) continue; const P = slab(z, k), H_ = l.z - p.lv[fl[u - 1]].z, light = p.use === 'gym' && l.roof;
+          for (const q_ of RR) { const zt = q_.t ? l.z + dTop(q_.t) - .012 : l.z - (l.roof ? .06 : .005), tk = light || q_.t & 128 ? .1 : .24; for (const s of P.S) { const a = cutP(q_.L, s, q_.all ? null : z); if (!a) continue; const t = !l.roof && lab && h1(z.i, k, 3) < .6 ? id.carpet : l.roof ? id.conc : top;
+          this.lk = 'slab'; prism(a, zt - tk, zt, [t, light ? id.steel : id.conc, id.conc], s, 0, q_.all ? null : a.E); if (!light) for (let i = 0; i < a.length; i += 2) {
+          if (!q_.all && a.E[i / 2] < 0) continue; const k = (i + 2) % a.length, ex = a[k] - a[i], ey = a[k + 1] - a[i + 1], l = hypot(ex, ey); if (l < .8) continue;
           for (let t_ = .3 + q() * .4; t_ < l - .2; t_ += .42 + q() * .7) if (q() < .55) j.rod(O, a[i] + ex * t_ / l, a[i + 1] + ey * t_ / l, zt - .13, [ey / l, -ex / l, 0], [0, 0, 1], s.row,
-          .3 + .7 * q() * q(), 0, 0); } const cz = p.lv[fl[u - 1]].z + min(p.ch, H_ - .5); if (H_ < 5.5 && H_ > 2.6) prism(a, cz - .02, cz, [id.plaster, id.ceil, id.plaster], s, 1);
-          for (let i = 0; i < e; i += e > 6 ? 3 : 1) { const m0 = [L[i * 2], L[i * 2 + 1]], m1 = [L[(i + 1) % e * 2], L[(i + 1) % e * 2 + 1]], b = cutP(rect(m0, m1, light ? .10 : .17), s);
-          if (b) box(b, zt - (light ? .5 : .62), zt - tk, light ? [id.steel, id.steel, id.steel] : [id.conc, id.conc, id.conc], s); } } used++; if (used % 6 === 5) yield; }
+          .3 + .7 * q() * q(), 0, 0); } const cb = q_.t ? dCeil(q_.t) : 255, cz = cb === 255 ? p.lv[fl[u - 1]].z + min(p.ch, H_ - .5) : zt - cb * .05 + .03;
+          this.lk = 'ceil'; if (cb && (cb < 255 || H_ < 5.5 && H_ > 2.6) && cz < zt - tk - .05) prism(a, cz - .02, cz, [id.plaster, id.ceil, id.plaster], s, 1); } }
+          // 梁: 柱の間の境目のうち、両わきに床があり、天井の裏に隠れるか、もとから何も見えない所だけ
+          for (let i = 0; i < e; i += e > 6 ? 3 : 1) { const m0 = [L[i * 2], L[i * 2 + 1]], m1 = [L[(i + 1) % e * 2], L[(i + 1) % e * 2 + 1]], l_ = hypot(m1[0] - m0[0], m1[1] - m0[1]), at = h => [m0[0] + (m1[0] - m0[0]) * h, m0[1] + (m1[1] - m0[1]) * h], runs = [];
+          if (!dk) runs.push([0, 1, l.z - (l.roof ? .06 : .005)]); else { const n = max(1, round(l_ / .5)), nx = -(m1[1] - m0[1]) / l_ * .3, ny = (m1[0] - m0[0]) / l_ * .3; for (let h = 0; h < n; h++) { const c = at((h + .5) / n), w1 = dk.xy(u, c[0] + nx, c[1] + ny), w2 = dk.xy(u, c[0] - nx, c[1] - ny), t = (w1 & 32) && (w2 & 32) ? l.z + min(dTop(w1), dTop(w2)) - .012 : null, r = runs[runs.length - 1];
+            if (t === null) continue; if (r && r[1] === h / n && abs(r[2] - t) < .01) r[1] = (h + 1) / n; else runs.push([h / n, (h + 1) / n, t]); } }
+          this.lk = 'beam'; for (const [h0, h1_, zt] of runs) if ((h1_ - h0) * l_ > .9) for (const s of P.S) { const b = cutP(rect(at(h0), at(h1_), light ? .10 : .17), s);
+          if (b) box(b, zt - (light ? .5 : .62), zt - (light ? .1 : .24), light ? [id.steel, id.steel, id.steel] : [id.conc, id.conc, id.conc], s); } } used++; if (used % 6 === 5) yield; }
       }
       // 柱
       const gym = p.use === 'gym'; for (let k = 0; k + 1 < p.lv.length; k++) for (const [u, v, edge] of p.col) { if (edge && (gym || k > 0) || !edge && (gym || p.R && hypot(u, v) < 1)) continue;
-        const c = p.X(u, v), z = p.z.filter(z => !z.wall).sort((a, b) => hypot(a.c[0] - c[0], a.c[1] - c[1]) - hypot(b.c[0] - c[0], b.c[1] - c[1]))[0], w = .31, z0 = p.lv[k].z,
-        z1 = p.lv[k + 1].z - (p.lv[k + 1].fl ? .3 : 0),
+        if (dk && !(dk.uv(p.lv[k].st, u, v) & 64)) continue; /* 部屋の中に、もとは無い柱を出さない */ const c = p.X(u, v), z = p.z.filter(z => !z.wall).sort((a, b) => hypot(a.c[0] - c[0], a.c[1] - c[1]) - hypot(b.c[0] - c[0], b.c[1] - c[1]))[0], w = .31, z0 = p.lv[k].z,
+        z1 = p.lv[k + 1].z - (p.lv[k + 1].fl ? .3 : 0), _ = this.lk = 'col',
         P = this.plate(j, z, k, 'col', { e1: [0, 0, 1], e2: [...p.t, 0], e3: [...p.b, 0], c: [c[0], c[1], (z0 + z1) / 2], w: (z1 - z0) / 2, h: w, th: w, n: k < 2 ? 2 : 1 }), a = p.X(u - w, v),
         b = p.X(u + w, v); P.edge = !!edge; P.S.forEach((s, i) => { const n = P.S.length, zz = i => z0 + (z1 - z0) * i / n; s.pl = [];
         prism(rect(a, b, w), zz(i), zz(i + 1), [id.conc, id.conc, id.conc], s); }); } yield;
       // 間仕切り。廊下に沿った壁は多く、部屋どうしの壁は少し
       if (!gym && !p.R) for (let k = 0; k + 1 < p.lv.length; k++) for (const z of p.z) {
-        if (z.wall || !z.ij || !p.lv[k].fl || air(z, p.lv[k].z + 1.2)) continue; const L = z.poly, H_ = (p.lv.find((l, i) => i > k && l.fl)?.z ?? p.top) - p.lv[k].z;
+        if (z.wall || !z.ij || !p.lv[k].fl || !dk && air(z, p.lv[k].z + 1.2)) continue; const L = z.poly, H_ = (p.lv.find((l, i) => i > k && l.fl)?.z ?? p.top) - p.lv[k].z;
         for (const [a, b, pr, last] of [[4, 6, .62, z.ij[1] + 1 === p.n[1]], [2, 4, .42, z.ij[0] + 1 === p.n[0]]]) {
         if (last || h1(z.i, k, a) > pr * (p.use === 'hall' || p.use === 'cafe' ? .4 : 1)) continue; const A = [L[a], L[a + 1]], B = [L[b], L[b + 1]], l = hypot(B[0] - A[0], B[1] - A[1]),
-        e = [(B[0] - A[0]) / l, (B[1] - A[1]) / l], z0 = p.lv[k].z, z1 = z0 + min(p.ch + .3, H_ - .3),
+        e = [(B[0] - A[0]) / l, (B[1] - A[1]) / l], z0 = p.lv[k].z, z1 = z0 + min(p.ch + .3, H_ - .3); if (dk && ![.1, .3, .5, .7, .9].every(h => dk.xy(p.lv[k].st, A[0] + e[0] * l * h, A[1] + e[1] * l * h) & 64)) continue; const
         P = this.plate(j, z, k, 'part', { e1: [...e, 0], e2: [0, 0, 1], e3: [e[1], -e[0], 0], c: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (z0 + z1) / 2], w: l / 2, h: (z1 - z0) / 2, th: .06, n: 2 });
-        P.S.forEach((s, i) => { s.pl = []; const f = h => [A[0] + e[0] * l * h, A[1] + e[1] * l * h], h0 = i ? .52 : 0, h2 = i ? 1 : .52;
+        this.lk = 'part'; P.S.forEach((s, i) => { s.pl = []; const f = h => [A[0] + e[0] * l * h, A[1] + e[1] * l * h], h0 = i ? .52 : 0, h2 = i ? 1 : .52;
         prism(rect(f(h0), f(h2), .06), z0, z1, [id.plaster, id.plaster, id.wall], s); if (!i) prism(rect(f(.18), f(.18 + .9 / l), .075), z0, z0 + 2.1, [id.wood, id.wood, id.wood], s); }); } } yield;
     }
   }

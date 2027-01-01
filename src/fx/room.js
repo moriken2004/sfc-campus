@@ -3,7 +3,7 @@
 // 部屋の割り付け（幅 5.4 m・奥行き 6.5 m・机の並び・壁の色・ブラインドの高さ・灯りの有無）は、窓の中の部屋の計算（uber.js の GLASS）と同じ式で決める
 import * as T from '../../lib/three.module.min.js';
 import { U, uber, SHADOW } from '../uber.js';
-import { rng } from './cutwork.js'; import { Inside } from './inside.js';
+import { rng } from './cutwork.js'; import { Inside } from './inside.js'; import { Deck } from './deck.js';
 
 export const V3 = p => Array.isArray(p) ? p : [p.x, p.y, p.z], W5 = 5.4, D6 = 6.5, Z = [0, 0, 1];
 const fr = x => x - Math.floor(x), { min, max, abs, floor, round, hypot, PI, sin, cos } = Math, clamp = (x, a, b) => min(b, max(a, x));
@@ -204,7 +204,7 @@ export class Rooms {
   constructor(map, cut, phys = null) {
     this.map = map; this.cut = cut; this.phys = phys; cut.rooms = this; this.kit = new Kit(map, cut); this.fly = null; this.H = []; this.done = new Map(); this.lamps = []; this.swing = [];
       this.zone = []; this.soft = []; /* 光だけに使う範囲（計算の部屋も足す所） */ this.f = {}; this.t = 0; this.bldg = {};
-      this.ready = fetch(new URL('../../data/fx/bldg.json', import.meta.url)).then(r => r.json()).then(j => { this.bldg = j; }).catch(e => console.warn('棟の階の高さの表が読めない: ' + e.message));
+      this.deck = null; this.ready = Promise.all([fetch(new URL('../../data/fx/bldg.json', import.meta.url)).then(r => r.json()), Deck.load()]).then(([j, d]) => { this.bldg = j; this.deck = d; }).catch(e => console.warn('棟の階の高さの表が読めない: ' + e.message));
     const tb = new T.BoxGeometry(1.19, .026, .02), g = new T.BufferGeometry(), tp = tb.attributes.position.array, tn = tp.length / 3, tq = new Float32Array(tn * 6), ti = [];
       for (let k = 0; k < 2; k++) { for (let i = 0; i < tn; i++) tq.set([tp[i * 3], tp[i * 3 + 1] + (k ? .06 : -.06), tp[i * 3 + 2]], (k * tn + i) * 3);
       for (const i of tb.index.array) ti.push(i + k * tn); } g.setAttribute('position', new T.BufferAttribute(tq, 3)); g.setIndex(ti);
@@ -569,7 +569,7 @@ export class Rooms {
     if ((P.on && !now && (this.uk = (this.uk || 0) + 1) % 10)) return 0; const { x: px, y: py, z: pz } = P.p, pr = this.part(px, py, pz + .5, true), C = this.map.col; if (!pr?.fl || this.gone?.some(b => px > b[0] && px < b[2] && py > b[1] && py < b[3])) return 0;
     let k = 0; while (k + 1 < pr.fl.length && pr.fl[k + 1] <= pz + .5) k++; const z0 = pr.fl[k], z1 = pr.fl[k + 1] ?? pr.rf, a = (pr.a || 0) * PI / 180, ca = cos(a), sa = sin(a), h = pr.R ? [pr.R, pr.R] : pr.h, S = 1.2,
       F = { t: [ca, sa, 0], b: [-sa, ca, 0], n: [sa, -ca, 0], w: 0, X: (u, v) => [pr.c[0] + ca * u - sa * v, pr.c[1] + sa * u + ca * v] }, dx = px - pr.c[0], dy = py - pr.c[1], u0 = dx * ca + dy * sa, v0 = -dx * sa + dy * ca,
-      T_ = this.tile ||= new Set(), id = (i, j, q = k) => `${pr.name}|${pr.c}|${q}|${i}|${j}`, i0 = floor(u0 / S), j0 = floor(v0 / S), Q = [[i0, j0]], see = new Set([i0 + ',' + j0]), g = new Geo(), M = this.cut.mat('conc_in'), dn = z0 - pr.fl[0] + 6; let D = null, n = 0;
+      T_ = this.tile ||= new Set(), id = (i, j, q = k) => `${pr.name}|${pr.c}|${q}|${i}|${j}`, i0 = floor(u0 / S), j0 = floor(v0 / S), Q = [[i0, j0]], see = new Set([i0 + ',' + j0]), g = new Geo(), M = this.cut.mat('conc_in'), dn = z0 - pr.fl[0] + 6, dk = this.deck?.of(pr), real = (f, x, y) => !dk || !!(dk.xy(f, x, y) & 31); let D = null, n = 0;      // real = その階の床が、もとからある所か（吹き抜けや屋外の上に、無かった床や天井を足さない）
     // 1 度調べた升目と通り道は覚えておき、1 回に使う時間を 5 ms までにして、続きは次に回す。壁や床がまた壊れたら調べ直す
     const ds = C.dead.size + '|' + C.own.length, t0 = performance.now(), ck = id(i0, j0); if (this.tc?.ds !== ds) this.tc = { ds, seen: new Set(), way: new Map(), at: '' }; const tc = this.tc; if (tc.at === ck) return 0; let cut = false;
     // 壊された床か（もとの三角形が、ここにあった）
@@ -578,8 +578,8 @@ export class Rooms {
     while (Q.length) { if (performance.now() - t0 > 5) { cut = true; break; } const [i, j] = Q.shift(), u = (i + .5) * S, v = (j + .5) * S, ua = max(i * S, -h[0]), ub = min((i + 1) * S, h[0]), va = max(j * S, -h[1]), vb = min((j + 1) * S, h[1]), [x, y] = F.X((ua + ub) / 2, (va + vb) / 2);
       if (ub - ua < .1 || vb - va < .1 || (pr.R && hypot(u, v) > pr.R - .2) || (pr.court && x > pr.court[0] && x < pr.court[2] && y > pr.court[1] && y < pr.court[3])) continue;
       if (!T_.has(id(i, j)) && !tc.seen.has(id(i, j)) && (tc.seen.add(id(i, j)), this.roofed(x, y, z0 + 1.2, 40))) { const e = [[.5, .5], [.06, .06], [.94, .06], [.06, .94], [.94, .94]].map(([p, q]) => F.X(ua + (ub - ua) * p, va + (vb - va) * q)).filter(q => !C.floor(q[0], q[1], z0 + .9, dn));      // 途中まで床のある升目も埋める（いまある床の 1 cm 下に重なる）
-        if (e.length) { const d = e.some(q => was(q[0], q[1])); if (!d || k === 0) { const z = z0 - (d ? .9 : .01); g.box(F, ua, va, z - .2, ub, vb, z, M, 'LRFK'); T_.add(id(i, j)); n++; } } }
-      if (!T_.has(id(i, j) + '^') && T_.has(id(i, j))) { T_.add(id(i, j) + '^'); if (!this.vert(x, y, z0 + 1.2, 1, z1 - z0 - .9)) { g.box(F, ua, va, z1 - .21, ub, vb, z1 - .01, M, 'LRFK'); T_.add(id(i, j, k + 1)); } }
+        if (e.length && (!k || e.some(q => real(k, q[0], q[1])))) { const d = e.some(q => was(q[0], q[1])); if (!d || k === 0) { const z = z0 - (d ? .9 : .01); g.box(F, ua, va, z - .2, ub, vb, z, M, 'LRFK'); T_.add(id(i, j)); n++; } } }
+      if (!T_.has(id(i, j) + '^') && T_.has(id(i, j))) { T_.add(id(i, j) + '^'); if (real(k + 1, x, y) && !this.vert(x, y, z0 + 1.2, 1, z1 - z0 - .9)) { g.box(F, ua, va, z1 - .21, ub, vb, z1 - .01, M, 'LRFK'); T_.add(id(i, j, k + 1)); } }
       for (const [a_, b_] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const e = i + a_, f = j + b_, q = e + ',' + f; if (see.has(q) || hypot((e + .5) * S - u0, (f + .5) * S - v0) > 22) continue; const wk = id(i, j) + '>' + a_ + b_; let ok = tc.way.get(wk); if (ok === undefined) { const w = this.far([x, y, z0 + 1.3], [F.t[0] * a_ + F.b[0] * b_, F.t[1] * a_ + F.b[1] * b_, 0], S); tc.way.set(wk, ok = !w.hit || !!w.room); } if (!ok) continue; see.add(q); Q.push([e, f]); } }
     if (!cut) tc.at = ck; if (!g.size) return 0; this.H.push(this.cut.add({ pos: g.pos, nor: g.nor, uv: g.uv, mat: g.mat, idx: g.idx }, { tag: 'room' })); tc.ds = C.dead.size + '|' + C.own.length;      // 自分で足した分では、調べ直さない
     // その階の明るさ（空の光が届かない室内として塗る）
