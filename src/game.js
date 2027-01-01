@@ -72,15 +72,16 @@ addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const rep
   addEventListener('blur', () => { for (const k in keys) keys[k] = 0; if (ride) ride.gun = false; });
 const cv = R.domElement; let drag = 0, tap = null, nolock = !cv.requestPointerLock; const turn = (dx, dy) => { P.yaw -= dx * .0024; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * .0024));
   }, ndc = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2]; };
+let nF = 0;      // 描いたコマの数
 cv.addEventListener('pointerdown', e => {
   const m = e.pointerType === 'mouse'; if (m && document.pointerLockElement === cv) { if (e.button === 0) press(0, 0); else if (e.button === 2 && ride?.arms) ride.gun = true; return; }                                     // 視点をつかんでいる間のクリックで発動
   // 指では、たたいた所へ。マウスも、演出を選んであれば、押した所へ発動し、引くと見回す（選んでいなければ、視点をつかむ）。光線は押さえたまま動かすとなぞる
-  const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+  const at = !m || nolock || !!kind; if (!at) cv.requestPointerLock?.()?.catch?.(() => { nolock = true; }); if (at) { const q = tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, n: nF };
     if (kind === 'beam') setTimeout(() => { if (tap === q) { tap = null; press(...ndc(e)); } }, 200); }
   // 視点をつかむ要求のあとに呼ぶと InvalidStateError になり、続きが飛ぶ
   drag = e.pointerId; cv._x = e.clientX; cv._y = e.clientY; if (at) cv.setPointerCapture(e.pointerId);
 });
-cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && e.timeStamp - tap.t < 400) { press(...ndc(e));
+cv.addEventListener('pointerup', e => { drag = 0; if (hold) release(); else if (tap && tap.id === e.pointerId && (e.timeStamp - tap.t < 400 || nF - tap.n < 6 /* 押している間に画面が止まっただけ */)) { press(...ndc(e));
   if (kind === 'beam') setTimeout(release, 800); else release(); } tap = null; }); cv.addEventListener('pointercancel', () => { drag = 0; tap = null; release(); });
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== cv) release(); side(); });
 cv.addEventListener('pointermove', e => { let dx = 0, dy = 0; if (document.pointerLockElement === cv) { dx = e.movementX; dy = e.movementY; } else if (drag === e.pointerId) { dx = e.clientX - cv._x;
@@ -270,6 +271,6 @@ const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.
   if (paceWas && !hot) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
   if (ma > 36 && fine > .5 && paceHold <= 0) { set(fine * .8, !hot); if (hot) paceHold = 5000; } else if (!hot && fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
 let warmT = 3, warmX = 8; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at')) return; if (!inner) indoor().catch(() => { inner = null; }); if (loading || $('#load') && (!calm || quality === 'low' || $('#film').open) || !window.show0?.peek?.pic && (warmX -= real) > 0 /* 室内の用意が先 */ || (warmT -= real) > 0) return; ready(1).catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
-let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; { const s = sim(dt); if (!idle) draw(dt, s); }
+let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { nF++; const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; { const s = sim(dt); if (!idle) draw(dt, s); }
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
 window.sim1 = sim; window.draw1 = draw; window.nearFit_ = nearFit; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; if ($('#load') && !Q.has('shot') && !Q.has('at')) indoor().catch(() => { inner = null; }); if (!Q.has('shot') && !Q.has('doll') || Q.has('who')) body(); first().catch(e => console.info('先に作れなかった: ' + e.message)).then(() => { requestAnimationFrame(n => { t0 = n; loop(n); requestAnimationFrame(() => requestAnimationFrame(() => { map.cook2(cam); shown_(); })); }); });
