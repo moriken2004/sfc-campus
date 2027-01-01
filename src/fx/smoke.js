@@ -134,6 +134,7 @@ void main(){
 #endif
 `;
 
+const nap = (t = 0) => new Promise(r => setTimeout(r, t));
 export class Smoke {
   constructor(renderer, { quality = 'high', base = './data/', max } = {}) {
     this.r = renderer; this.low = quality === 'low'; this.base = base; this.N = max || (this.low ? 1200 : 3000); this.n = 0; this.wind = new T.Vector3(1.1, .55, 0); this.fire = 6.5; this.s = 1;
@@ -168,7 +169,7 @@ export class Smoke {
   rnd(a = 0, b = 1) { this.s = (this.s * 16807) % 2147483647; return a + (b - a) * (this.s - 1) / 2147483646; }
 
   async load() {
-    const R = this.r, gl = R.getContext(), J = this.J = await (await fetch(this.base + 'fx/fx.json')).json(), names = Object.keys(J.kinds), low = this.low,
+    let turn = 0; const hurry = () => !!globalThis.show0?.hurry, R = this.r, gl = R.getContext(), J = this.J = await (await fetch(this.base + 'fx/fx.json')).json(), names = Object.keys(J.kinds), low = this.low,
       file = k => fetch(`${this.base}fx/${k}.webp`).then(r => { if (!r.ok) throw new Error(r.url); return r.blob(); }), get = { noise: file('noise') };
       for (const k of names) for (const f of J.kinds[k].hot ? 'abohm' : 'abom') get[k + f] = file(`${k}_${f}`);
     // 通信は同時に、開くのは 1 種類ずつ（大きい絵は開くと 1 枚 64 MB）
@@ -176,17 +177,18 @@ export class Smoke {
       premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(low && f !== 'm' ? { resizeWidth: w >> 1, resizeHeight: h >> 1, resizeQuality: 'medium' } : {}) }); };
     await Promise.all(Object.values(get));
     // 連番の絵を 1 コマずつの層に分けて、2 枚の絵（右・上・手前＋不透明度、左・下・奥＋熱さ）に詰める
-    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float; ' + s); gl.compileShader(o);
-      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }, pr = gl.createProgram();
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float; ' + s); gl.compileShader(o); return o; }, pr = gl.createProgram();
       gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,0.,1.); }'));
       gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, /* glsl */`uniform sampler2D a,b,o,h; uniform vec4 r; uniform float m; layout(location=0) out vec4 A; layout(location=1) out vec4 B; void main(){
       vec2 z=vec2(textureSize(a,0)), u=(r.xy+gl_FragCoord.xy/r.z)/r.w*vec2(1.,z.x/z.y); if(m>.5){ A=B=texture(a,u); return; } A=vec4(texture(a,u).rgb,texture(o,u).g);
-      B=vec4(texture(b,u).rgb,texture(h,u).g); }`)); gl.linkProgram(pr); const loc = k => gl.getUniformLocation(pr, k), fb = gl.createFramebuffer(), vao = gl.createVertexArray();
+      B=vec4(texture(b,u).rgb,texture(h,u).g); }`)); gl.linkProgram(pr); { const K = gl.getExtension('KHR_parallel_shader_compile'); if (K) for (let i = 0; i < 400 && !gl.getProgramParameter(pr, K.COMPLETION_STATUS_KHR); i++) await nap(12); if (!gl.getProgramParameter(pr, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(pr)); } const loc = k => gl.getUniformLocation(pr, k), fb = gl.createFramebuffer(), vao = gl.createVertexArray();
     const arr = (px, n, mip) => { const t = gl.createTexture(), lv = mip ? Math.floor(Math.log2(px)) - 1 : 1; gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, lv, gl.RGBA8,
       px, px, n); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
       [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAX_LEVEL, lv - 1]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v); return t; };
-    const one = i => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (i) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, i); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA,
+    // 大きい絵は、帯に切り分けて少しずつ渡す（1 枚まるごとだと、渡すたびに画面が 0.5 秒ほど止まる）
+    const one = async i => { const t = gl.createTexture(), H = i ? Math.max(64, Math.ceil((hurry() ? 4e6 : 1.2e6) / i.width)) : 0, pre = () => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
+      pre(); if (i && i.height > H * 1.5) { gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, i.width, i.height); R.resetState(); for (let y = 0; y < i.height; y += H) { const h = Math.min(H, i.height - y), c = await createImageBitmap(i, 0, y, i.width, h, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); pre(); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, c); c.close(); R.resetState(); const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t0 = performance.now(); gl.flush(); do await nap(hurry() ? 1 : 8); while (!hurry() && ++turn % 3 === 0 && f && performance.now() - t0 < 1500 && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()); gl.deleteSync(f); } pre(); }
+      else if (i) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, i); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA,
       gl.UNSIGNED_BYTE, new Uint8Array(4)); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); i?.close?.(); return t; };
     const big = names.filter(k => J.kinds[k].px > J.px), sm = names.filter(k => !big.includes(k)), nb = big.reduce((s, k) => s + J.kinds[k].win.length, 0),
@@ -197,8 +199,8 @@ export class Smoke {
       ['a', 'b', 'o', 'h'].forEach((k, i) => gl.uniform1i(loc(k), i)); }; let g0 = 0; R.resetState();
     for (const k of [...big, ...sm]) {
       // 1 枚ずつ間をあけて GPU に渡す（遊んでいる画面を止めない）
-      const q = J.kinds[k], B = big.includes(k), px = B ? pb : ps, c = q.cols, i = {}; for (const f of q.hot ? 'abohm' : 'abom') { const b = await bm(k, f); i[f] = one(b); R.resetState(); }
-      if (!i.h) i.h = one(); begin(); const tx = [i.a, i.b, i.o, i.h], tm = i.m, put = (A, C, l, f, px) => {      // ここから resetState までは、ほかの描画を割り込ませない
+      const q = J.kinds[k], B = big.includes(k), px = B ? pb : ps, c = q.cols, i = {}; for (const f of q.hot ? 'abohm' : 'abom') { const b = await bm(k, f); i[f] = await one(b); R.resetState(); }
+      if (!i.h) i.h = await one(); begin(); const tx = [i.a, i.b, i.o, i.h], tm = i.m, put = (A, C, l, f, px) => {      // ここから resetState までは、ほかの描画を割り込ませない
         gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, A, 0, l); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, C, 0, l); gl.viewport(0, 0, px, px);
         gl.uniform4f(loc('r'), f % c, Math.floor(f / c), px, c); gl.drawArrays(gl.TRIANGLES, 0, 3); };
       tx.forEach((t, j) => { gl.activeTexture(gl.TEXTURE0 + j); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.uniform1f(loc('m'), 0); for (let f = 0; f < q.win.length; f++) put(B ? TX.tC : TX.tA,

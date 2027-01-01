@@ -43,15 +43,24 @@ export class Show {
     this.do('phys', 'on', 'hit', h => this.hit(h)); this.do('phys', 'on', 'person', h => this.struck(h)); this.do('phys', 'person', this.P); if (this.flora) this.flora.on = (k, o) => this.leaf(k, o);
       this.do('rooms', 'on', 'spark', o => this.spark(o)); this.do('glass', 'on', 'break', o => this.sound.glass(o)); this.do('collapse', 'on', 'puff', o => this.puffs(o));
       this.do('collapse', 'on', 'sound', o => this.noise(o)); this.do('collapse', 'on', 'shake', o => this.jolt(o.p, o.power ?? o.a ?? 1, o.t)); this.do('collapse', 'on', 'phase', o => this.phase(o));
-      this.do('collapse', 'on', 'loose', o => this.do('flora', 'toss', o.list, o)); try { await this.warm(); } catch (e) { this.oops('下ごしらえ', e); this.reset(); } if (this.peek) this.peek.early = false;
+      this.do('collapse', 'on', 'loose', o => this.do('flora', 'toss', o.list, o)); try { await this.warm(); } catch (e) { this.oops('下ごしらえ', e); this.reset(); if (this.rooms?.inside) this.rooms.inside.still = false; } if (this.peek) this.peek.early = false;
   }
   used = new WeakSet();      // 1 度使ったことのある計算プログラム（初めて使うときに、GPU の側の組み立てで止まることがある）
+  // ここまでの GPU の仕事が片づくのを、画面を止めずに待つ。続けて頼むと、たまった分だけ、ふだんのコマが待たされる
+  hurry = false;      // 演出が選ばれて、用意が済むのを人が待っている
+  async done(ms = 2500, last) { if (this.hurry) return nap(4); const gl = this.renderer.getContext(); if (!gl.fenceSync) return nap(30); let f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); const t0 = performance.now(); gl.flush(); if (last) { const g = f; f = this.fe || null; this.fe = g; /* 1 つ前に頼んだ分だけを待つ */ } do await nap(8); while (f && !this.hurry && performance.now() - t0 < ms && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()); gl.deleteSync(f); }
   // GPU の計算プログラムを裏で作ってもらう（出来るまで待つ間も、画面は動き続ける）。w = 明かりのもとになる場面、t = 描く先（null = 画面と同じ、現像つき）
   async prep(o, w = this.scene, t = null) { const R = this.renderer, q = R.getRenderTarget(); if (!R.compile) return; R.setRenderTarget(t); try { R.compile(o, this.cam, w); } finally { R.setRenderTarget(q); }
     const L = R.info.programs.filter(p => !this.pins?.has(p)), t0 = performance.now(); while (L.some(p => p.program && !p.isReady()) && performance.now() - t0 < 15000) await nap(12);
     for (const p of L) if (p.program && !this.used.has(p)) { this.used.add(p); p.getUniforms(); await nap(); } }
   // 画面用と、水面に映る絵用の両方を、裏で作ってもらう
   async both(o) { await this.prep(o); if (!this.low) await this.prep(o, this.scene, this.rt0 ||= new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType })); }
+  // 影を描くための専用の材質（customDepthMaterial）も、裏で作ってもらう。compile はふつうの材質しか見ない
+  async dark() {
+    const R = this.renderer, q = R.getRenderTarget(), sh = this.map.sky?.sun?.shadow, seen = this.dk ||= new WeakSet(), L = []; if (!sh?.map) return; this.scene.traverse(o => { const d = o.customDepthMaterial; if (o.isMesh && d && !seen.has(d)) { seen.add(d); L.push(o); } }); if (!L.length) return; const b = new Set(R.info.programs);
+    R.setRenderTarget(sh.map); try { for (const o of L) { const m = o.material, a = [m].flat()[0], d = o.customDepthMaterial; d.side = a.shadowSide ?? (a.side === T.DoubleSide ? T.DoubleSide : a.side === T.BackSide ? T.FrontSide : T.BackSide); d.alphaMap = a.alphaMap ?? null; d.alphaTest = a.alphaTest; d.map = a.map ?? null; o.material = d; try { R.compile(o, this.cam, this.scene); } finally { o.material = m; } } } finally { R.setRenderTarget(q); }
+    const t0 = performance.now(); for (const p of R.info.programs) if (!b.has(p) && p.program) { while (!p.isReady() && performance.now() - t0 < 8000) await nap(12); if (!this.used.has(p)) { this.used.add(p); p.getUniforms(); await nap(); } }
+  }
   // 物を 1 つ（配列なら 1 組）ずつ、画面と同じ形式の小さな描画面に、影つきで描いておく（形の送り込みと、描く先ごとの組み立てを済ませる。影用の材質は compile では作られない）
   async touch(L) {
     // 明かりの組が違うと、別の計算プログラムになる
@@ -65,7 +74,7 @@ export class Show {
         for (const o of g) { o.visible = true; o.frustumCulled = false; if (o.count === 0) o.count = 1; } sun.shadow.needsUpdate = true;
       try { R.setRenderTarget(t); R.compile(w, this.cam); R.render(w, this.cam); if (!this.low) this.mirror(w, this.cam); /* compile を先に通すのは、影を描く段階では明かりがまだ数えられておらず、明かり 0 個用の計算プログラムを余分に作るため */ } catch (e) {
         this.oops('試し描き', e); } finally { R.setRenderTarget(q); g.forEach((o, i) => { o.visible = a[i][0]; o.frustumCulled = a[i][1]; if (o.isInstancedMesh) o.count = a[i][2]; }); w.children = [];
-        sun.shadow.needsUpdate = true; } await nap(30);
+        sun.shadow.needsUpdate = true; } await this.done(2500, 1);
     }
   }
   // 1 度作った計算プログラムは、もとに戻して材質が捨てられても取っておく（次の 1 発で作り直しになり、数秒止まるため）
@@ -78,39 +87,42 @@ export class Show {
     if (h !== undefined) U.uHard.value = h; } }
   // 初めの 1 発で画面が止まらないように、画面に写っていない窓のそばで小さな 1 発を出して、描く物をひととおりそろえる。計算プログラムを裏で作ってから、もう 1 度出し、こんどは 1 度ずつ描く（描く先ごとの組み立ても済ませる）
   async warm() {
-    const { post, scene, cam, map } = this; if (!post?.render) return; let t0 = performance.now(), b = null; const tw = this.tw = {}, T_ = k => { const t = performance.now(); tw[k] = Math.round(t - t0); t0 = t;
+    const { post, scene, cam, map } = this; if (!post?.render) return; let t0 = performance.now(), b = null; const made_ = new WeakSet() /* 計算プログラムが出来ている部屋 */, mark = () => scene.traverse(o => { if (/^fx_room/.test(o.name)) made_.add(o); }); mark(); const fresh = [] /* 試しに作った部屋。計算プログラムが出来るまで隠す */; const tw = this.tw = {}, T_ = k => { const t = performance.now(); tw[k] = Math.round(t - t0); t0 = t;
       }, e = this.eye(), up = [0, 0, 1], c2 = cam.clone(), snd = this.sound;
     const hid = p => { const w = sub(p, e), h = this.hits(e, unit(w), len(w) - .6); return !!h && !h.tree; }; let c = 0;
     // 待つ間も歩いて向きを変えられるので、「いま画面の外」では足りない。140 m より遠く、間に建物のある窓を使う。窓の一覧は、離れた棟の分まで少しずつ作る（まとめて作ると 0.5 秒止まる）
     for (let R = 60; R <= 330; R += 30) { this.do('glass', 'near', e, R); await nap(40); }
     { const L = (this.do('glass', 'near', e, 330) || []).filter(([d, w]) => d > 140 && Math.abs(w.n[2]) < .3 && w.w > .6 && w.h > .8 && w.st < 2).sort((a, b) => a[0] - b[0]); await nap(); let k = 0;
       for (const [, w] of L) { if (++k % 40 === 0) await nap(); if (!hid(w.c)) continue; if (++c > 24) break; const n = [1, -1].map(k => mul(w.n, k)).find(n => { const h = this.hits(mad(w.c, n, .3), n, 9), g = this.hits(mad(w.c, n, 1.5), mul(up, -1), 9);
-      return (!h || h.t > 6) && g; }); if (!n) continue; const made = this.do('rooms', 'ensure', { p: w.c, n, r: 2.6 })?.made || 0; if (!b || made > 1) b = { p: w.c, n, made }; if (made > 1) break; await nap();
+      return (!h || h.t > 6) && g; }); if (!n) continue; if (this.rooms?.inside) this.rooms.inside.still = true; const had = new Set(); scene.traverse(o => { if (/^fx_room/.test(o.name)) had.add(o); }); const made = this.do('rooms', 'ensure', { p: w.c, n, r: 2.6 })?.made || 0; scene.traverse(o => { if (o.visible && /^fx_room/.test(o.name) && !had.has(o)) { o.visible = false; fresh.push(o); } }); if (!b || made > 1) b = { p: w.c, n, made }; if (made > 1) break; await nap();
       } } { const q = this.flora?.around?.(e, 160, 1)[0]; if (q) this.do('flora', 'slot', map.veg.I[q[1] * 8 + 6] | 0); } T_('場所');
     const bk = new T.Vector3(); cam.getWorldDirection(bk); const z = b ? b.p : mad([e[0] - bk.x * 160, e[1] - bk.y * 160, e[2]], up, -1), n = b ? b.n : up, X = () => ({ seed: 7, power: .1, mode: '', mat: 'conc', k: i => rng(217 + i * 977), rec: {} }),
       Z = this.rt0 ||= new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType }), quiet = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : () => ({ move() {}, power() {}, stop() {} }) });
     // 待つ間は、試しに出した物を隠しておく（画面は、ふだんどおり描かれ続ける）
-    const off = [], veil = v => { post.hold = v; if (v) scene.traverse(o => { if (o.visible && /^fx_(?!far_|inside_|shade|room)/.test(o.name)) { o.visible = false; off.push(o); } }); else { off.forEach(o => { o.visible = true; }); off.length = 0; } }, wait = async t => { veil(true); await nap(t); veil(false); };
-    const out = this.out0 ||= (() => { const q = new T.WebGLRenderTarget(64, 64, { depthBuffer: true, samples: post.ns || 0 }); q.texture.colorSpace = this.renderer.outputColorSpace; q.isXRRenderTarget = true; return q; })(), eye0 = U.uEye.value.clone();      // 画面の代わり（画面と同じ現像つき）
+    const off = [], veil = v => { post.hold = v; if (v) scene.traverse(o => { if (o.visible && (/^fx_room/.test(o.name) ? !made_.has(o) : /^fx_(?!far_|inside_|shade)/.test(o.name))) { o.visible = false; off.push(o); } }); else { off.forEach(o => { o.visible = true; }); off.length = 0; } }, wait = async (t, d) => { veil(true); await nap(t); if (d) await this.done(); veil(false); };
+    const out = this.out0 ||= (() => { const q = new T.WebGLRenderTarget(64, 64, { depthBuffer: true, samples: post.ns || 0 }); q.texture.colorSpace = this.renderer.outputColorSpace; q.texture.internalFormat = 'RGBA8'; q.isXRRenderTarget = true; return q; })(), eye0 = U.uEye.value.clone();      // 画面の代わり（画面と同じ現像つき）
     const there = on => { this.cam = on ? c2 : cam; if (on) { eye0.copy(U.uEye.value); U.uEye.value.copy(c2.position); } else { U.uEye.value.copy(eye0); if (this.peek?.on.length) this.do('rooms', 'light'); } };
+    // 重ね合わせの段と煙の計算プログラムも、描く前に裏で作っておく。はじめのほうだけに出る物もあるので、途中でも作る
+    const passes = () => { const R = this.renderer, q = R.getRenderTarget(), m0 = post.q.material; for (const t of [null, Z]) { R.setRenderTarget(t); for (const m of Object.values(post.m)) { post.q.material = m; R.compile(post.qs, post.qc); } } post.q.material = m0; R.setRenderTarget(q); };
+    const pre = async () => { const S = this.smoke, L = [this.dark(), this.prep(scene), ...(this.low ? [] : [this.prep(scene, scene, Z)]), ...[post.fx, post.fine, post.warp, S?.ss, S?.fs, S?.os].filter(Boolean).map(s => this.prep(s, null, Z))]; veil(true); try { await Promise.all(L); } finally { veil(false); } this.pin(); mark(); };
     const go = async (N, draw) => {
       there(true); this.sound = quiet; this.burst(z, n, .2, X(), { wall: !!b, person: 0, fires: 2, trails: 2, glass: 26 }); if (b) this.do('glass', 'hit', { p: z, n, r: .8, v: 3, seed: 1 });
         const S = ['beam', 'shell', 'meteor', 'breath'].map(kind => this.streak?.ray({ a: mad(mad(z, up, 3), n, 1), b: mad(z, n, 1), r: .05, kind })), m = this.streak?.melt({ w: .1 }), g = this.floor(mad(z, n, 2), 30), bb = this.breath,
         y = g ? [z[0] + n[0] * 2, z[1] + n[1] * 2, g.z] : z; for (const q of [0, .2, .4]) m?.to(mad(y, [1, 0, 0], q), up, .1);
       if (bb) { bb.u.uC.value.set(...mad(z, n, 1)); bb.u.uR.value = .05; bb.m.visible = true; } this.do('streak', 'crack', { p: y, n: up, ray: (o, d, q) => map.col.ray(o, d, q), size: 1, seed: 1, w: .01 }); there(false); for (let i = 0; i < N; i++) { there(true); this.update(1 / 60, 1 / 60);
         post.flash.set(0, 0, 0); if (draw.includes(i)) { map.sky.sun.shadow.needsUpdate = true; post.out = out; try { post.render(scene, c2, 1 / 60); } finally { post.out = null; } if (i > 2 && !this.low) this.mirror(scene, c2); this.pin(); map.sky.sun.shadow.needsUpdate = true; } there(false);
-        if (i % 3 === 0) await wait(); } for (const q of S) q?.stop();
+        if (draw.includes(i)) await wait(0, 1); else if (i % 3 === 0) await wait(); if (!draw.length && (i === 2 || i === 10)) await pre(); } for (const q of S) q?.stop();
     }, s0 = this.shake.on, I = this.rooms?.inside, end = () => { const K = this.peek?.on.filter(z => z.on); this.reset(); if (K) this.do('peek', 'back', K); this.shake.on = s0; this.t = 0; this.last = null; post.flash.set(0, 0, 0); };
     try {
-      this.hot = true; if (I) I.still = true; c2.position.set(...mad(mad(z, n, 10), up, 1.5)); c2.lookAt(...z); c2.updateMatrixWorld(); await go(26, []); T_('用意');
-        { const L = [this.prep(scene), ...(this.low ? [] : [this.prep(scene, scene, Z)]), this.prep(post.fx, null, Z), this.prep(post.fine, null, Z), this.prep(post.warp, null, Z)]; veil(true); try { await Promise.all(L); } finally { veil(false); } } this.pin(); T_('計算プログラム'); end();
+      this.hot = true; if (I) I.still = true; c2.position.set(...mad(mad(z, n, 10), up, 1.5)); c2.lookAt(...z); c2.updateMatrixWorld(); passes(); await pre(); await go(26, []); T_('用意');
+        await pre(); fresh.forEach(o => { o.visible = true; }); T_('計算プログラム'); end();
         // ふだん画面に出ている物も、煙と重ねるときは別の描画面に描くので、GPU の組み立てが材質ごとにもう 1 回要る。まとめて行うと数秒止まるので、少しずつ済ませておく
         if (!post.S) { this.renderer.getDrawingBufferSize(post.sz); post.alloc(post.sz.x, post.sz.y); }      // 軽い画質では、初めの演出まで描画面が無い
         { const M = new Set(), L = []; scene.traverseVisible(o => { if (!o.isMesh || /^fx_/.test(o.name)) return; const k = [o.material].flat().map(m => m.userData.view ? m.customProgramCacheKey() : m.uuid).join() + (o.isInstancedMesh ? 'i' : '') + (o.isSkinnedMesh ? 's' : '') + o.castShadow + Object.keys(o.geometry.attributes); if (!M.has(k)) { M.add(k); L.push(o); } });
           for (let i = 0; i < L.length; i += 2) { await this.touch([L.slice(i, i + 2)]); } } T_('ふだんの物');
         await nap(); await go(26, [0, 2, 5, 11, 25]); end(); T_('描く');
       { const L = []; scene.traverse(o => { if (o.isInstancedMesh && /^fx_/.test(o.name)) L.push(o); }); for (const e of this.flora?.S || []) if (e) L.push(e.w.o, e.c0.o, e.c1.o);
-        if (this.collapse?.seed) L.push(this.collapse.seed); await this.touch([L]); } T_('並べる物');
+        if (this.collapse?.seed) L.push(this.collapse.seed); for (let i = 0; i < L.length; i += 3) await this.touch([L.slice(i, i + 3)]); } T_('並べる物');
     } finally { veil(false); this.hot = false; if (I) I.still = false; this.cam = cam; this.sound = snd; } map.update(0, cam); map.sky.sun.shadow.needsUpdate = true; post.force = true; try { post.render(scene, cam, 1 / 60); } finally { post.force = false; } T_('最後'); tw.部屋 = b ? b.made : -1;
   }
   // 部品を呼ぶ。無ければ何もしない。誤りは 1 度だけ知らせて、演出は続ける

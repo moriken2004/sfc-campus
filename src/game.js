@@ -16,6 +16,7 @@ let lite = +Q.get('lite') || 0; if (quality === 'low' && !Q.has('lite') && !Q.ha
 const cx = $('#c').getContext('webgl2', { alpha: false, antialias: lite < 2, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
 lean(cx);
 const R = new T.WebGLRenderer({ canvas: $('#c'), context: cx, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+R.debug.checkShaderErrors = Q.has('check');      // 誤りの確認は、GPU の側の仕事が全部片づくまで待たされて、画面が止まる。調べるときだけ ?check を付ける
   R.setPixelRatio(Math.min(devicePixelRatio, [1.5, 1.25, 1][lite])); R.shadowMap.enabled = true; R.shadowMap.type = CMP ? T.PCFShadowMap : T.BasicShadowMap; R.toneMapping = T.CustomToneMapping;
   // 露出の値に、室内の見え方の強さ R.look（0〜1）を混ぜて渡す: 露出は 1/1024 きざみに丸め、その下のけたに入れる（全部の材質に値を足さずに済む）
   { let e = 1; R.look = 0; Object.defineProperty(R, 'toneMappingExposure', { get: () => (Math.round(e * 1024) + Math.min(1, Math.max(0, R.look)) * .9) / 1024, set: v => { e = v; } }); }
@@ -26,7 +27,7 @@ T.Object3D.DEFAULT_UP.set(0, 0, 1); const S = new T.Scene(), cam = new T.Perspec
 // 軽い画質では、大きい絵を半分の大きさのもの（data/…/s/。tools/web_small.py）に替えて読む
 if (quality === 'low') { const get = n => fetch('./data/' + n).then(r => r.ok ? r.json() : []).catch(() => []), L = new Set(await get('small.json')), M = new Set(lite ? await get('tiny.json') : []); T.DefaultLoadingManager.setURLModifier(u => { const n = u.split('/').pop(); return M.has(n) ? u.slice(0, -n.length) + 't/' + n : L.has(n) ? u.slice(0, -n.length) + 's/' + n : u; }); }
 // 鴨が歩くバー: 受信で 7 割まで。残りの組み立ては長く止まるので、止まっていても動く CSS の動きに任せて、ゆっくり端の手前まで歩かせる
-const walk = k => { const s = $('#bar')?.style; if (!s) return; if (k >= 1 && !walk.end) { walk.end = 1; s.setProperty('--t', '9s cubic-bezier(.12,.6,.4,1)'); s.setProperty('--p', '97%'); } else if (!walk.end) s.setProperty('--p', (k * 70).toFixed(1) + '%'); };
+const walk = k => { const s = $('#bar')?.style; if (!s) return; if (k >= 1 && !walk.end) { walk.end = 1; s.setProperty('--t', '14s cubic-bezier(.12,.6,.4,1)'); s.setProperty('--p', '97%'); } else if (!walk.end) s.setProperty('--p', (k * 70).toFixed(1) + '%'); };
 const map = await loadMap(R, S, { quality, lite, only: Q.get('only')?.split(','), onProgress: (a, n) => walk(a / Math.max(n, 1.05e7)) });
 window.map = map; window.S = S; window.cam = cam; window.R = R; window.T = T;
 // ?direct = 直接描く
@@ -141,10 +142,10 @@ export function look(dt) {
   const m = $('meta[name=viewport]'), v = m.content, V = window.visualViewport; let w = 0; const back = () => { if (w || !V || V.scale < 1.01) return; w = 1; m.content = v.replace('maximum-scale=1', 'minimum-scale=1,maximum-scale=1.001'); scrollTo(0, 0); setTimeout(() => { m.content = v; w = 0; }, 60); };
   V?.addEventListener('resize', () => setTimeout(back, 350)); }
 // ── 壊す: 種類を選び、狙って押す。部品（fx/）は、初めて選んだときに読み込む
-let show = null, kind = '', mode = 'implode', hold = null, getting = null, inner = null; const bar = $('#fx');
-const indoor = () => inner ||= import('./fx/show.js').then(({ Show }) => { const s = window.show0 = new Show({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); s.inner(); return s; });      // 建物の中を見せる部品（始めの画面が出ている間に読む）
-const ready = () => getting ||= (async () => { bar.classList.add('wait'); try { const s = await indoor(); await s.load(); show = window.show = s; show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);/*カモ*/ { const f = show.fire; show.fire = function (k, h, ...a) { if (ducks) ducks.bang(h?.p); return f.call(this, k, h, ...a); }; }/*カモここまで*/
-  side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = inner = null; if (window.show0?.peek) show0.peek.early = false; console.error(e); throw e; });
+let show = null, kind = '', mode = 'implode', hold = null, getting = null, inner = null, innerP = null; const bar = $('#fx');
+const indoor = () => inner ||= import('./fx/show.js').then(({ Show }) => { const s = window.show0 = new Show({ renderer: R, scene: S, map, cam, P, post, quality, knock: (d, p) => av.knock?.(d, p) }); innerP = s.inner(); return s; });      // 建物の中を見せる部品（始めの画面が出ている間に読む）
+const ready = soft => { if (!soft && window.show0) show0.hurry = true; return getting ||= (async () => { bar.classList.add('wait'); try { const s = await indoor(); await s.load(); show = window.show = s; s.hurry = false; show.onspeed = side; show.onwait = v => bar.classList.toggle('wait', v);/*カモ*/ { const f = show.fire; show.fire = function (k, h, ...a) { if (ducks) ducks.bang(h?.p); return f.call(this, k, h, ...a); }; }/*カモここまで*/
+  side(); } finally { bar.classList.remove('wait'); } return show; })().catch(e => { getting = inner = null; if (window.show0?.peek) show0.peek.early = false; console.error(e); throw e; }); };
 // 当たり判定の木は幹だけなので、葉の茂った所（卵形とみなす）に当たるかを別に調べる
 const crown = (o, d, m) => {
   const V = map.veg, I = V?.I; if (!I) return null; const hh = d.x * d.x + d.y * d.y; let b = m, r = null; for (let i = 0; i < V.M; i++) {
@@ -200,15 +201,21 @@ $$('[data-k]').forEach(b => b.addEventListener('click', () => { st[b.dataset.k] 
 const cars = v => { $('#cars').hidden = !v; $('#shut').hidden = !v; $('#open').hidden = $('#ropen').hidden = v; if (v) rideReady().catch(() => { }); }; $('#ropen').addEventListener('click', () => cars(true)); $$('[data-ride]').forEach(b => b.addEventListener('click', () => { b.blur(); mount(b.dataset.ride); }));
 const open = v => { $('#cars').hidden = true; $('#kind').hidden = $('#shut').hidden = !v; $('#open').hidden = $('#ropen').hidden = v; $('#open').setAttribute('aria-expanded', v); if (!v && kind) { kind = ''; side(); } }; $('#open').addEventListener('click', () => open(true)); $('#shut').addEventListener('click', () => open(false)); if (Q.has('fx') || Q.has('shot')) open(true);
 await apply(); side();
-// 始めの画面: 読み終わったら「はじめる」を出す
-{ const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); } }
-  Object.assign(window, { apply, st, step, look, foot, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: ready });
+// 始めの画面: 始まる場所を描くのに要る物（人の体、建物の中、カモ、ぐるりの景色）を、この画面に隠れている間に描き終えてから「はじめる」を出す。待つのは長くて 9 秒（?wait=秒 で変えられる）
+let calm = false, idle = false /* 隠れている間は描かない */; const settle = async () => {
+  await shown; idle = true; const end = performance.now() + (Q.has('wait') ? +Q.get('wait') : 9) * 1000, over = () => performance.now() > end, Z = t => new Promise(r => setTimeout(r, t)), till = async f => { while (!over() && !f()) await Z(40); }, fr = () => new Promise(r => requestAnimationFrame(r)), y = P.yaw;
+  const tw = window.settled = {}; let t = performance.now(); const T_ = k => { const n = performance.now(); tw[k] = Math.round(n - t); t = n; };
+  try { await till(() => !loading); T_('人'); feet.make(); let ok = 0; indoor().then(() => innerP).catch(() => { }).then(() => { ok = 1; }); await till(() => ok); T_('室内'); calm = true; await till(() => ducks !== 0); T_('カモ');
+    if (!over() && window.show0?.both) { await Promise.race([show0.both(S).catch(() => { }), Z(Math.max(0, end - performance.now()))]); T_('計算プログラム'); } idle = false; for (let i = 1; i <= 6 && !over(); i++) { P.yaw = y + i * Math.PI / 3; await fr(); await fr(); } P.yaw = y; T_('ぐるり');
+    const g = []; let a = await fr(); while (!over()) { const b = await fr(); g.push(b - a); a = b; const l = g.slice(-4), M = Math.max(...l); if (l.length > 3 && (M < 70 || M < Math.min(...l) * 1.5)) break; } T_('落ち着き'); } finally { calm = true; idle = false; P.yaw = y; } };
+{ const L = $('#load'), go = () => { L.classList.add('out'); setTimeout(() => L.remove(), 700); }; if (Q.has('shot') || Q.has('at') || Q.has('go')) L.remove(); else setTimeout(() => settle().catch(e => console.info('用意の途中で始める: ' + e.message)).then(() => { $('#bar').hidden = true; const b = $('#go'); b.hidden = false; b.focus({ preventScroll: true }); b.addEventListener('click', go, { once: true }); })); }
+  Object.assign(window, { apply, st, step, look, foot, keys, aimAt: aim, pick, fx: async (k, h, o = {}) => (await ready()).fire(k, h || aim(0, 0, LEAF.test(k)), { mode, ...o }), getShow: () => ready() });
 if (Q.get('at')) { const [e, t] = Q.get('at').split('>').map(s => s.split(',').map(Number)); P.fly = true; P.p.set(...e); const d = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; P.yaw = Math.atan2(d[1], d[0]);
   P.pitch = Math.atan2(d[2], Math.hypot(d[0], d[1])); cam.fov = +(Q.get('fov') || 40); cam.updateProjectionMatrix(); }
 /*カモ*/
-// ── 鴨池のカモ（duck/）。始めの画面が消え、人の体を読み終えたあと、池から 130 m ほどに近づいたら読みこむ。遠いあいだは、0.5 秒に 1 回、距離を見るだけ
+// ── 鴨池のカモ（duck/）。人の体を読み終えたあと、池から 130 m ほどに近づいたら読みこむ。遠いあいだは、0.5 秒に 1 回、距離を見るだけ
 let boom = 0;      // 演出の残り時間（ミリ秒）。この間は、重いときに画面を先に粗くしておく
-let ducks = null, duckT = 1.5; const duck = (dt, real) => { if (ducks) { ducks.speed = show ? show.speed : 1; ducks.update(dt, cam, P); return; } if (ducks !== null || (duckT -= real) > 0) return; duckT = .5; if (!Q.has('shot') && (loading || $('#load'))) return;
+let ducks = null, duckT = 0; const duck = (dt, real) => { if (ducks) { ducks.speed = show ? show.speed : 1; ducks.update(dt, cam, P); return; } if (ducks !== null || (duckT -= real) > 0) return; duckT = .5; if (!Q.has('shot') && loading) return;
   if (Math.min(...[P.p, cam.position].map(p => Math.hypot(Math.max(-135 - p.x, 0, p.x + 26), Math.max(-168 - p.y, 0, p.y + 104)))) > 130) return; ducks = 0; import('./duck/index.js').then(m => m.load({ R, S, map, cam, quality })).then(d => { ducks = window.ducks = d; }).catch(e => console.info('カモを出さない: ' + e.message)); };
 /*カモここまで*/
 // ── 1 コマ: 時間の速さ → 人とカメラ → 剛体・煙・草木 → 影の地図 → 描く
@@ -227,6 +234,10 @@ const nearFit = () => {
   const p = cam.position; if (window.nearLock) return; if (nAt.distanceToSquared(p) > 1e-6) { nAt.copy(p); const r = 4, C = map.col, F = C.F; let m = r; C.near(p.x - r, p.y - r, p.x + r, p.y + r, i => { const o = i * 9; if (F[o] > 9e6 || Math.min(F[o + 2], F[o + 5], F[o + 8]) > p.z + m || Math.max(F[o + 2], F[o + 5], F[o + 8]) < p.z - m) return; nTri.a.fromArray(F, o); nTri.b.fromArray(F, o + 3); nTri.c.fromArray(F, o + 6); m = Math.min(m, nTri.closestPointToPoint(p, nP).distanceTo(p)); });
     if (ride?.on && !P.third) m = Math.min(m, .3); else if (P.third) m = Math.min(m, Math.max(0, Math.hypot(p.x - P.p.x, p.y - P.p.y, Math.max(0, p.z - P.p.z - 1.7, P.p.z - p.z)) - .5)); const w = m * .5; while (nLv && w < NEAR[nLv]) nLv--; while (nLv < 2 && w > NEAR[nLv + 1] * 1.3) nLv++; }
   if (cam.near !== NEAR[nLv]) { cam.near = NEAR[nLv]; cam.updateProjectionMatrix(); } };
+// 最初のコマを描く前に、景色の計算プログラムを裏でまとめて作ってもらう（描きながら 1 つずつ作ると、10 秒以上止まる）。shown = 最初の 2 コマが出た
+let shown_, shown = new Promise(r => { shown_ = r; }); const first = async () => {
+  if (Q.has('shot') || !R.compile || !R.extensions.has('KHR_parallel_shader_compile')) return; const t = performance.now(), Z = ms => new Promise(r => setTimeout(r, ms)); nearFit(); map.update(0, cam, P.p); R.compile(S, cam);
+  for (const p of R.info.programs) while (p.program && !p.isReady() && performance.now() - t < 20000) await Z(16); window.firstMs = Math.round(performance.now() - t); };
 // 閃光の間は、目の慣れの計測を休む
 const draw = (dt, s) => { nearFit();/*カモ*/ if (ducks) ducks.draw(cam);/*カモここまで*/ eyeA.take(); map.update(s, cam, P.p); ride?.shade?.draw(); eyeA.before(dt, map); if (post?.nv) post.nvG = map.sky?.night || st.hour < 6 || st.hour > 18 ? post.nv > 1 ? .12 : .13 : post.nv > 1 ? .5 : .9; if (post) try { post.render(S, cam, s); } catch (e) { console.error(e); post = null; R.setRenderTarget(null); R.render(S, cam);
   } else R.render(S, cam); if (!(post?.nv || post?.glare > .04 || post?.grade?.w > .01)) eyeA.after(dt); };
@@ -234,12 +245,12 @@ const draw = (dt, s) => { nearFit();/*カモ*/ if (ducks) ducks.draw(cam);/*カ�
 // 録画中は、動画の大きさが途中で変わらないように動かさない（撮影の道具からは loop を通らないので、働かない）
 const PR = R.getPixelRatio(); let fine = 1, ma = 16, rest = 2500, paceWas = null, paceHold = 0, paceBack = 8000;
 const pace = ms => { if (ms > 1000 || rec) return; if (boom > 0) { boom = hold?.run ? 7000 : boom - ms; if (boom <= 0) { paceHold = 0; rest = 0; } }
-  ma += (Math.min(ms, 150) - ma) * .06; rest -= ms; paceHold -= ms; if (boom > 0 && fine > .51 && ms > 24 && (fine > .76 ? ma > 20 : rest <= 0 && ma > 32)) { paceWas = null; fine = Math.max(.5, Math.min(.75, fine * .8)); rest = 500; R.setPixelRatio(PR * fine); return; } if (rest > 0) return;
+  ma += (Math.min(ms, 150) - ma) * .06; rest -= ms; paceHold -= ms; if (boom > 0 && fine > .51 && ms > 24 && (fine > .76 ? ma > 20 : rest <= 0 && ma > 32)) { paceWas = null; fine = Math.max(.5, Math.min(.75, fine * .8)); rest = 500; R.setPixelRatio(PR * fine); return; } if (rest > 0) return; const hot = getting && !show;      // 演出の用意の間は、遅いのが一時のことなので、細かさを上げ下げして試さない（作り直すたびに止まる）
   const set = (f, w) => { paceWas = w ? [fine, ma] : null; fine = f; rest = 1200; R.setPixelRatio(PR * fine); };
-  if (paceWas) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
-  if (ma > 36 && fine > .5 && paceHold <= 0) set(fine * .8, 1); else if (fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
-let warmT = 3, warmX = 8; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at')) return; if (!inner) indoor().catch(() => { inner = null; }); if (loading || $('#load') || !window.show0?.peek?.pic && (warmX -= real) > 0 /* 室内の用意が先 */ || (warmT -= real) > 0) return; ready().catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
-let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; draw(dt, sim(dt));
+  if (paceWas && !hot) { const [f, m] = paceWas; paceWas = null; if (fine < f && ma > m * .9) { paceHold = 12000; return set(f); } if (fine > f && ma > 24 && ma > m * 1.12) { paceHold = paceBack; paceBack = Math.min(paceBack * 2, 120000); return set(f); } if (fine > f) paceBack = 8000; }
+  if (ma > 36 && fine > .5 && paceHold <= 0) { set(fine * .8, !hot); if (hot) paceHold = 5000; } else if (!hot && fine < 1 && boom <= 0 && (ma < 21 || (paceHold <= 0 && ma < 34))) { paceHold = Math.max(paceHold, 3000); set(Math.min(1, fine * 1.25), 1); } };
+let warmT = 3, warmX = 8; const early_ = real => { if (warmT <= 0 || Q.has('shot') || Q.has('at')) return; if (!inner) indoor().catch(() => { inner = null; }); if (loading || $('#load') && (!calm || quality === 'low' || $('#film').open) || !window.show0?.peek?.pic && (warmX -= real) > 0 /* 室内の用意が先 */ || (warmT -= real) > 0) return; ready(1).catch(() => { }); };      // 演出の部品と描画プログラムは、選ばれる前から裏で用意しておく（選んでからだと、スマホで数秒止まる）
+let t0 = performance.now(), fr = 0, ft = t0; const loop = now => { const dt = Math.min(.05, Math.max(0, (now - t0) / 1000)); pace(now - t0); early_(dt); t0 = now; { const s = sim(dt); if (!idle) draw(dt, s); }
   if (++fr >= 30) { const f = 30000 / (now - ft); ft = now; fr = 0; window.FPS = f; const e = $('#fps'); if (e) e.textContent = `${f.toFixed(0)} fps`; } requestAnimationFrame(loop); };
-window.sim1 = sim; window.draw1 = draw; window.nearFit_ = nearFit; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; requestAnimationFrame(loop);
+window.sim1 = sim; window.draw1 = draw; window.nearFit_ = nearFit; window.frame = (dt = 1 / 60, n = 1) => { let s = 0; for (let i = 0; i < n; i++) s += sim(dt); draw(dt, s); }; if ($('#load') && !Q.has('shot') && !Q.has('at')) indoor().catch(() => { inner = null; }); first().catch(e => console.info('先に作れなかった: ' + e.message)).then(() => { requestAnimationFrame(n => { t0 = n; loop(n); requestAnimationFrame(() => requestAnimationFrame(shown_)); }); });
   if (!Q.has('shot') && !Q.has('doll') || Q.has('who')) body();
