@@ -50,8 +50,8 @@ export class Show {
   hurry = false;      // 演出が選ばれて、用意が済むのを人が待っている
   async done(ms = 2500, last) { if (this.hurry) return nap(4); const gl = this.renderer.getContext(); if (!gl.fenceSync) return nap(30); let f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); const t0 = performance.now(); gl.flush(); if (last) { const g = f; f = this.fe || null; this.fe = g; /* 1 つ前に頼んだ分だけを待つ */ } do await nap(8); while (f && !this.hurry && performance.now() - t0 < ms && gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()); gl.deleteSync(f); }
   // GPU の計算プログラムを裏で作ってもらう（出来るまで待つ間も、画面は動き続ける）。w = 明かりのもとになる場面、t = 描く先（null = 画面と同じ、現像つき）
-  async prep(o, w = this.scene, t = null) { const R = this.renderer, q = R.getRenderTarget(); if (!R.compile) return; R.setRenderTarget(t); try { R.compile(o, this.cam, w); } finally { R.setRenderTarget(q); }
-    const L = R.info.programs.filter(p => !this.pins?.has(p)), t0 = performance.now(); while (L.some(p => p.program && !p.isReady()) && performance.now() - t0 < 15000) await nap(12);
+  async prep(o, w = this.scene, t = null) { const R = this.renderer, q = R.getRenderTarget(); if (!R.compile) return; let L; R.setRenderTarget(t); try { L = R.compile(o, this.cam, w); } finally { R.setRenderTarget(q); }
+    L = (o === this.scene ? R.info.programs : [...new Set([...L].map(m => R.properties.get(m).currentProgram))]).filter(p => p && !this.pins?.has(p)); const t0 = performance.now(); while (L.some(p => p.program && !p.isReady()) && performance.now() - t0 < 15000) await nap(12);
     for (const p of L) if (p.program && !this.used.has(p)) { this.used.add(p); p.getUniforms(); await nap(); } }
   // 画面用と、水面に映る絵用の両方を、裏で作ってもらう
   async both(o) { await this.prep(o); if (!this.low) await this.prep(o, this.scene, this.rt0 ||= new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType })); }

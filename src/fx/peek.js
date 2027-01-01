@@ -15,13 +15,13 @@ vec3 picRoom(vec3 r, float lamp, out float thru){ vec2 S=1./vec2(uPs.x,uPs.y*1.5
 
 // 窓の塗り: 奥が置いてある区画なら、計算の部屋を描かず、映り込みとうすい色だけを重ねる
 let LOW = false;
-const view = (m0, V) => {
+export const view = (m0, V, low = LOW) => {
   const m = uber({ ...(m0.userData.o || { glass: true }) }), f = m.onBeforeCompile, k = m.customProgramCacheKey; m.transparent = true; m.depthWrite = true; m.blending = T.CustomBlending; m.blendSrc = T.OneFactor; m.blendDst = T.OneMinusSrcAlphaFactor;
   const put = (s, a, b) => { if (!s.includes(a)) console.error('窓の塗り: 差し替える所が無い', a); return s.replace(a, b); };
   m.onBeforeCompile = s => { f(s); Object.assign(s.uniforms, V, W); s.uniforms.uAmbU = U.uAmbU; s.uniforms.uAmbI = U.uAmbI; let q = s.fragmentShader; s.vertexShader = put(put(s.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aPw; attribute vec4 aPr; varying vec2 vPw; flat varying vec4 vPr;'), '#include <begin_vertex>', '#include <begin_vertex>\n vPw=aPw; vPr=aPr;');
     q = put(q, 'float gV0;', `float gV0; uniform float uVwN; uniform vec4 uVwA[${NZ}], uVwB[${NZ}]; float gVw=0., gVt=0., gVf=0.;
 float viewIn(vec3 p){ for(int i=0;i<${NZ};i++){ if(float(i)>=uVwN) break; vec4 A=uVwA[i], B=uVwB[i]; if(p.z<B.z||p.z>B.w) continue; vec2 d=p.xy-A.xy; vec2 q=vec2(d.x*A.z+d.y*A.w,-d.x*A.w+d.y*A.z); if(B.y<0.?length(q)<B.x:(abs(q.x)<B.x&&abs(q.y)<B.y)) return 1.; } return 0.; }`);
-    q = put(q, 'void main() {', PIC.replaceAll('NMARCH', LOW ? '8' : '14') + '\nvoid main() {');
+    q = put(q, 'void main() {', PIC.replaceAll('NMARCH', low ? '8' : '14') + '\nvoid main() {');
     q = put(q, 'gE+=inn*.88*(1.-b.w);', 'gVw=viewIn(wp-n*.6); gVt=b.w*mix(1.,.3,uLamp); if(uPon>.5&&vPr.z>.5&&gVw<.5) { float th_; inn=picRoom(r,uLamp,th_); gVw=th_; } gE+=inn*.88*(1.-gVt)*(1.-gVw);');
     q = put(q, 'F_=.11+.89*c_;', 'F_=(.11+.89*c_)*mix(1.,mix(.4,1.,smoothstep(2.,12.,length(vViewPosition))),gVw);');      // 近づくほど空の映り込みを弱める（窓の前に立つと、自分の影で中がよく見えるのと同じ）
     q = put(q, 'totalEmissiveRadiance*=1.-F_;', 'totalEmissiveRadiance*=1.-F_; gVf=F_;');

@@ -63,7 +63,7 @@ const LM2 = '\n  { vec4 l0=texture2D(uLM,vL); l0.rgb*=l0.rgb; lm=mix(l0,lm,max(1
   // 壁の中に埋まっていて焼いた光が 0 の面は、割れて見えた時から真上の地図で
 // uber.js の文の中に、上の 3 つの目印があるか。無い物の名前を返す（検査でも使う）
 export const hooks = c => [c.includes(LM0) && LM1.test(c) ? '' : '光の地図', c.includes(BN) ? '' : 'すす'].filter(Boolean).join('・');
-function pieceMat(lm, n0) {
+export function pieceMat(lm, n0) {
   const m = uber({ uv: new T.Vector3(0, 0, 1), piece: true, lm }), f = m.onBeforeCompile, k = m.customProgramCacheKey; m.onBeforeCompile = (s, r) => {
     f(s, r); let c = s.fragmentShader; if (hooks(c)) console.warn('cut.js: uber.js の書き方が変わり、塊の' + hooks(c) + 'を差し込めない'); if (lm) c = c.replace(LM0, '').replace(LM1, q => q + LM2);
       c = c.replace(BN, BN + ` k.x*=vMat>${n0 - .5}?.10:.42;`); s.fragmentShader = c;
