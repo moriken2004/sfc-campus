@@ -1,4 +1,4 @@
-// 人の足音・着地・水の中を歩く音。録音は使わず、その場で計算して作る
+// 人の足音・着地・水の中を歩く音。地面の音は、その場で計算して作る。水の音だけは、録音（CC0）から 1 歩ずつ切り出したもの（tools/snd/water_rec.py → data/snd/water.mp3）。読みこむ前は計算した音で代える
 //   鳴らす時: 体（avatar/motion.js）の足が地面に着いた瞬間。体がまだ無いときは、進んだ長さで数える
 //   何の音か: 踏んだ三角形の材質の名前から（硬い床・草・土と落ち葉・砂利・木・鉄・じゅうたん・雪）。水面より下に足があれば水の音。雨の日はぬれた音を重ねる
 //   出口: 壊す演出の音（fx/sound.js）が動いていればそこへ、無ければ自分で出す（duck/voice.js と同じ）
@@ -38,13 +38,15 @@ export const GEN = {
   // 体ごと倒れる
   body(r) { const A = new F(120, .8), B = new F(600, .7), C = new F(2300, .6); return mk(.7, t => { const z = r() * 2 - 1, e = on(t, 0, .06) + .6 * on(t, .09, .06) + .35 * on(t, .21, .05); A.run(z * e); B.run(z * e); C.run(z); return A.l * 3 + B.p * .8 + C.p * .16 * E(-(((t - .16) / .13) ** 2)) + Math.sin(TAU * 49 * t) * on(t, 0, .09) * .6; }); }
 };
-const SET = Object.keys(GEN), GAIN = { hard: .12, soft: .07, grass: .07, grassR: .065, leaf: .12, gravel: .12, wood: .12, metal: .11, snow: .12, wet: .065, wade: .22, wadeR: .19, splash: .42, land: .26, body: .40 };
+// 録音の水の音: lift 深い所で足を運ぶ・pull 足を抜く・dip 足を入れる・shal 浅い所の 1 歩・run 走る 1 歩・jump 飛びこみ・damp ぬれた地面。右は、読みこむ前に代わりに鳴らす音
+const REC = { lift: 0, pull: 0, dip: 'wade', shal: 'wade', run: 'wadeR', jump: 'splash', damp: 'wet' }, WET = /^(wade|splash)/;
+const SET = Object.keys(GEN).sort((a, b) => WET.test(a) - WET.test(b)), GAIN = { lift: .25, pull: .21, dip: .33, shal: .46, run: .34, jump: .9, damp: .2,  hard: .12, soft: .07, grass: .07, grassR: .065, leaf: .12, gravel: .12, wood: .12, metal: .11, snow: .12, wet: .065, wade: .22, wadeR: .19, splash: .42, land: .26, body: .40 };
 // 材質の名前 → 音の種類
 export const kind = m => /carpet|mat_|sheet|sofa|tatami/.test(m) ? 'soft' : /gravel|gsnd|ballast|pebble/.test(m) ? 'gravel' : /wood|deck|plank|ply|cedar/.test(m) ? 'wood' : /bark|soil|leaf|mulch|dirt|mud|bed60|crop|humus/.test(m) ? 'leaf' : /lawn|grass|weed|moss|reed|grs|bank/.test(m) ? 'grass' : /^sand|_sand/.test(m) ? 'gravel'
   : /steel|galv|iron|alu|grating|metal|lap_grid|_mm$|_mg$/.test(m) ? 'metal' : 'hard';
 export class Steps {
   constructor(map, scene) {
-    this.map = map; this.b = {}; this.x = {}; this.todo = SET.flatMap(k => Array.from({ length: NV }, (_, i) => [k, i])); this.last = {}; this.was = [true, true]; this.d = 0; this.vz = 0; this.on = true; this.t = 0; this.wt = 0; this.n = 0; this.log = null; this.live = 0;
+    this.map = map; this.b = {}; this.x = {}; this.todo = SET.flatMap(k => Array.from({ length: NV }, (_, i) => [k, i])); this.last = {}; this.was = [true, true]; this.d = 0; this.vz = 0; this.on = true; this.t = 0; this.wt = 0; this.n = 0; this.log = null; this.live = 0; this.pc = [null, null]; this.sw = [null, null]; this.bag = {}; this.in = 0;
     const W = this.W = []; scene.traverse(o => { if (o.userData.c?.how !== 'water') return; const p = o.geometry.attributes.position, I = o.geometry.index.array, P = i => [0, 1, 2].map(k => p.array[i * p.itemSize + k] * o.scale.getComponent(k) + o.position.getComponent(k)); for (let i = 0; i < I.length; i += 3) W.push([P(I[i]), P(I[i + 1]), P(I[i + 2])]); });
     const wake = () => this.wake(); for (const k of ['pointerdown', 'pointerup', 'keydown']) addEventListener(k, wake, { passive: true }); document.addEventListener('visibilitychange', () => document.hidden ? this.c?.suspend?.() : this.c?.resume?.()); }
   // 音の出口は、始めの画面の間に作っておく（作るときに止まることがある）。鳴りだすのは、押されてから
@@ -52,6 +54,15 @@ export class Steps {
   wake() { const s = window.show?.sound; if (s?.c?.state === 'running') return; this.make(); if (!this.c) return; if (this.c.state !== 'running') this.c.resume?.()?.catch?.(() => { }); }
   // 出口。演出の音が動きだしたら、自分のほうは閉じる
   bus() { const s = window.show?.sound; if (s?.mute || window.ducks?.voice?.mute) return null; if (s?.c?.state === 'running' && s.side) { if (this.c) { this.c.close?.(); this.c = null; this.b = {}; } return [s.c, s.side, 1.25, s.slow()]; } return this.c?.state === 'running' ? [this.c, this.out, 1, 1] : null; }
+  // 水の録音を読む。始めてから 1.5 秒後。先頭の目印（針）を探して、切り出しの位置を合わせる（mp3 の頭のすきまは、ブラウザごとに違う）
+  async load() { try { const u = new URL('../data/snd/', import.meta.url), [J, a] = await Promise.all([fetch(new URL('water.json', u)).then(r => r.json()), fetch(new URL('water.mp3', u)).then(r => r.arrayBuffer())]), C = window.OfflineAudioContext || window.webkitOfflineAudioContext, c = new C(1, 1, 44100), b = await new Promise((y, n) => { const p = c.decodeAudioData(a, y, n); p?.catch?.(n); }), x = b.getChannelData(0); let j = 0; for (let i = 0; i < b.sampleRate * .085; i++) if (Math.abs(x[i]) > Math.abs(x[j])) j = i; if (Math.abs(x[j]) < .2) return; this.w = { b, J, at: j / b.sampleRate }; this.todo = this.todo.filter(q => !WET.test(q[0])); } catch { } }
+  // 同じ音が続かないよう、ひと回りするまで順を混ぜて使う
+  pick(k, n) { let b = this.bag[k]; if (!b?.length) { b = this.bag[k] = Array.from({ length: n }, (_, i) => i).sort(() => Math.random() - .5); if (b[b.length - 1] === this.last[k]) b.unshift(b.pop()); } return this.last[k] = b.pop(); }
+  // 録音の 1 つを鳴らす。返り値の stop(秒) で、途中からすっと消せる
+  wave(k, g = 1, rate = 1, pan = 0, wait = 0) {
+    if (!this.w) { if (REC[k]) this.play(REC[k], g, k === 'shal' ? rate * 1.1 : rate, pan, wait); return null; } const L = this.w.J[k], i = this.pick(k, L.length); g = Math.min(1.6, g * GAIN[k] * (.84 + Math.random() * .32)); rate *= .95 + Math.random() * .10; const e = [+this.t.toFixed(3), k, i, +g.toFixed(3), +rate.toFixed(3), pan, wait]; this.log?.push(e);
+    const o = this.bus(); if (!o || this.live > 10) return { stop: d => { e[7] = +(this.t - e[0]).toFixed(3); e[8] = d; } }; const [c, out, m, sl] = o, s = c.createBufferSource(), v = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), t = c.currentTime + wait; s.buffer = this.w.b; s.playbackRate.value = rate * sl; v.gain.value = g * m * this.near; if (p.pan) p.pan.value = pan; s.connect(v).connect(p).connect(out); this.live++; s.onended = () => { this.live--; p.disconnect(); }; s.start(t, this.w.at + L[i][0], L[i][1]);
+    return { stop: d => { e[7] = +(this.t - e[0]).toFixed(3); e[8] = d; try { v.gain.setTargetAtTime(0, c.currentTime, d); } catch { } } }; }
   data(k, i) { return this.x[k + i] ||= GEN[k](rng(97 + i * 131 + k.length * 17 + k.charCodeAt(0))); }
   play(k, g = 1, rate = 1, pan = 0, wait = 0) {
     let i = Math.random() * NV | 0; if (i === this.last[k]) i = (i + 1) % NV; this.last[k] = i; g = Math.min(.9, g * GAIN[k] * (.86 + Math.random() * .28)); rate *= .94 + Math.random() * .12; this.log?.push([+this.t.toFixed(2), k, i, +g.toFixed(3), +rate.toFixed(3), pan, wait]);
@@ -62,16 +73,22 @@ export class Steps {
   under(x, y, z) { const C = this.map.col, q = C.floor(x, y, z + .3, 1.2); if (!q) return ['hard', z]; const s = C.src.find(s => q.i >= s.n0 && q.i < s.n0 + s.n), g = s?.o?.geometry, a = g?.attributes.aMat?.array, I = g?.index?.array; return [a && I ? kind(this.map.J.mats[a[I[(q.i - s.n0) * 3] * 2]] || '') : 'hard', q.z]; }
   // 1 歩。f = 強さ（歩き 1）, s = 左右（0 左, 1 右）
   step(x, y, z, f, s, run) {
-    const pan = s ? .10 : -.10, w = this.water(x, y); let [k, gz] = this.under(x, y, z); const dp = w === null ? 0 : w - gz; if (dp > .04) { const h = cl(dp / .4, .25, 1); this.play(run ? 'wadeR' : 'wade', f * (.45 + .55 * h), 1.15 - .15 * h, pan); this.ripple(x, y, w, f, run); return; }
-    const st = this.map.state, wet = st.weather === 'rain', out = this.sky(x, y, z); if (st.season === 'snow' && out && k !== 'metal') k = 'snow'; this.play(k === 'grass' && run ? 'grassR' : k, f, run ? 1.06 : 1, pan); if (wet && out && k !== 'snow') this.play('wet', f, 1, pan, .008); if (this.wt > 0 && !(wet && out)) this.play('wet', f * cl(this.wt / 6) * .8, .9, pan, .01); }
+    const pan = s ? .12 : -.12, w = this.water(x, y); let [k, gz] = this.under(x, y, z); const dp = w === null ? 0 : w - gz; this.sw[s]?.stop(.07); this.sw[s] = null;
+    if (dp > .04) { const h = cl(dp / .4, .25, 1), a = cl((.34 - dp) / .16), g = f * (.5 + .5 * h), r = 1.10 - .16 * h; this.in = this.t; if (run) { this.wave(a > .6 ? 'shal' : 'run', g, r, pan); if (a < .6) this.wave('dip', g * .5, r * .86, pan, .01); } else { if (a < .85) this.wave('dip', g * Math.sqrt(1 - a), r, pan); if (a > .15) this.wave('shal', g * Math.sqrt(a), r, pan); } this.ripple(x, y, w, f, run); return; }
+    const st = this.map.state, wet = st.weather === 'rain', out = this.sky(x, y, z); if (st.season === 'snow' && out && k !== 'metal') k = 'snow'; this.play(k === 'grass' && run ? 'grassR' : k, f, run ? 1.06 : 1, pan); if (wet && out && k !== 'snow') { this.play('wet', f, 1, pan, .008); return; }
+    const q = Math.max(cl(this.wt / 8) ** .7, k !== 'snow' && this.shore(x, y, gz) ? .55 : 0); if (q > .05) this.wave('damp', f * q, run ? 1.06 : .97, pan, .012); }
+  // 足を水から抜いて、前へ運ぶ音。着いたら止める（step の中）
+  lift(x, y, z, v, s, run) { const w = this.water(x, y), dp = w === null ? 0 : w - this.under(x, y, z)[1]; if (dp < .05 || this.live > 7) return; const h = cl(dp / .4, .2, 1), u = cl(v / 2.6, .2, 1.5), deep = dp > .28 && Math.random() < .7; this.sw[s] = this.wave(deep ? 'lift' : 'pull', (.25 + .75 * h) * (.35 + .65 * u) * (run ? .8 : 1), (run ? 1.20 : .86 + .14 * u) * (1.06 - .10 * h), s ? .12 : -.12); }
+  // 岸のそば（水面より少し高いだけの、しめった地面）
+  shore(x, y, gz) { for (const [a, b] of [[0, 0], [.5, 0], [-.5, 0], [0, .5], [0, -.5]]) { const w = this.water(x + a, y + b); if (w !== null && gz - w < .16 && gz - w > -.3) return true; } return false; }
   sky(x, y, z) { return !this.map.col.ray({ x, y, z: z + 1.2 }, { x: 1e-4, y: 1e-4, z: 1 }, 40); }
   ripple(x, y, w, f, run) { this.wt = 8; const d = window.ducks?.water; if (!d) return; try { d.ring(x, y, .5 * f, .42); d.ring(x, y, .3 * f, .26, .22); if (run || f > 1.4) d.drops(x, y, w, Math.random() * TAU, f > 1.4 ? 2.6 : 1.7, f > 1.4 ? .5 : .22, 1); } catch { } }
   update(dt, P, av, cam) {
-    if (this.todo.length && (this.n++ & 7) === 0) this.data(...this.todo.shift()); if (!(dt > 0)) return; this.t += dt; const M = av?.motion, v = Math.hypot(P.v.x, P.v.y); this.near = cam ? cl(4.5 / (3 + cam.position.distanceTo(P.p)), .1, 1) : 1; if (this.wt > 0) this.wt -= dt;
-    if (P.fly) { this.on = true; this.vz = 0; this.d = 0; this.was = [true, true]; return; }
-    if (!P.on) { this.vz = Math.min(this.vz, P.v.z); if (this.on && P.v.z > 3) { const [k] = this.under(P.p.x, P.p.y, P.p.z - .1), w = this.water(P.p.x, P.p.y); w !== null && w > P.p.z - .2 ? this.play('wade', 1.1, 1.2) : this.play(k, .9, 1.1); } this.on = false; this.was = [true, true]; return; }
-    if (!this.on) { this.on = true; const i = -this.vz; this.vz = 0; this.d = 0; this.hush = i > 3.2 ? this.t + .16 : 0; if (i > 3.2 && !(P.down > 0)) { const f = cl(i / 5, .3, 2.2), { x, y, z } = P.p, w = this.water(x, y), [k, gz] = this.under(x, y, z); if (w !== null && w - gz > .04) { this.play('splash', f * cl((w - gz) / .4, .3, 1), 1.15 - .12 * f); this.ripple(x, y, w, 1 + f, true); } else { this.play('land', f * (k === 'grass' || k === 'leaf' || k === 'snow' ? .75 : 1), 1.12 - .1 * f); this.step(x, y, z, .9 + .5 * f, 0, false); this.step(x + .1, y, z, .7 + .4 * f, 1, false); } } }
-    if (P.down > 0) { if (!this.dn && M?.act?.hit) { this.dn = true; const w = this.water(P.p.x, P.p.y); w !== null && w > P.p.z + .04 ? this.play('splash', 1.1) : this.play('body', 1); } return; } this.dn = false;
-    const run = v > 4.2, f = run ? 1.55 : cl(.55 + v / 5.5, .5, 1.05), F2 = M?.foot; if (F2 && !M.first) { for (let s = 0; s < 2; s++) { const o = F2[s], c = !!o.on; if (c && !this.was[s] && this.t > (this.hush || 0) && o.W) this.step(o.W[0], o.W[1], P.p.z, v < .5 ? .4 : f, s, run); this.was[s] = c; } return; }
+    if (this.todo.length && (this.n++ & 7) === 0) this.data(...this.todo.shift()); if (!this.rq && this.t > 1.5) { this.rq = 1; this.load(); } if (!(dt > 0)) return; this.t += dt; const M = av?.motion, v = Math.hypot(P.v.x, P.v.y); this.near = cam ? cl(4.5 / (3 + cam.position.distanceTo(P.p)), .1, 1) : 1; if (this.wt > 0) this.wt -= dt;
+    if (P.fly) { this.on = true; this.vz = 0; this.d = 0; this.was = [true, true]; this.pc = [null, null]; return; }
+    if (!P.on) { this.vz = Math.min(this.vz, P.v.z); if (this.on && P.v.z > 3) { const [k] = this.under(P.p.x, P.p.y, P.p.z - .1), w = this.water(P.p.x, P.p.y); w !== null && w > P.p.z - .2 ? this.wave('run', 1.0, 1.05) : this.play(k, .9, 1.1); } this.on = false; this.was = [true, true]; this.pc = [null, null]; return; }
+    if (!this.on) { this.on = true; const i = -this.vz; this.vz = 0; this.d = 0; this.hush = i > 3.2 ? this.t + .16 : 0; if (i > 3.2 && !(P.down > 0)) { const f = cl(i / 5, .3, 2.2), { x, y, z } = P.p, w = this.water(x, y), [k, gz] = this.under(x, y, z); if (w !== null && w - gz > .04) { const q = w - gz; this.wave(q > .2 ? 'jump' : 'run', f * cl(q / .4, .3, 1) * (q > .2 ? 1 : 1.6), 1.12 - .10 * f); this.in = this.t; this.ripple(x, y, w, 1 + f, true); } else { this.play('land', f * (k === 'grass' || k === 'leaf' || k === 'snow' ? .75 : 1), 1.12 - .1 * f); this.step(x, y, z, .9 + .5 * f, 0, false); this.step(x + .1, y, z, .7 + .4 * f, 1, false); } } }
+    if (P.down > 0) { if (!this.dn && M?.act?.hit) { this.dn = true; const w = this.water(P.p.x, P.p.y); w !== null && w > P.p.z + .04 ? this.wave('jump', 1.1, .95) : this.play('body', 1); } return; } this.dn = false;
+    const run = v > 4.2, f = run ? 1.55 : cl(.55 + v / 5.5, .5, 1.05), F2 = M?.foot; if (F2 && !M.first) { for (let s = 0; s < 2; s++) { const o = F2[s], c = !!o.on; if (c && !this.was[s] && this.t > (this.hush || 0) && o.W) this.step(o.W[0], o.W[1], P.p.z, v < .5 ? .4 : f, s, run); this.was[s] = c; if (this.pc[s] && !c && o.W) this.lift(o.W[0], o.W[1], P.p.z, v, s, run); this.pc[s] = c; } if (v > .8) this.mv = this.t; else if (this.mv && this.t - this.mv > .18) { if (this.t - this.in < .8) this.wave('lift', .34, .72, 0); this.mv = 0; } return; }
     this.d += v * dt; const L = run ? 1.25 : .82; if (this.d > L) { this.d -= L; this.s = this.s ? 0 : 1; this.step(P.p.x, P.p.y, P.p.z, f, this.s, run); } }
 }

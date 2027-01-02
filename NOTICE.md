@@ -15,6 +15,7 @@
 
 - [ambientCG](https://ambientcg.com/)（CC0）: コンクリート、砂利、葉、落ち葉
 - [Poly Haven](https://polyhaven.com/)（CC0）: 樹皮、落ち葉と枯れ草、地面、空
+- Freesound（CC0）: [553863（bruno.auzet）](https://freesound.org/people/bruno.auzet/sounds/553863/)、[342932（ryansitz）](https://freesound.org/people/ryansitz/sounds/342932/)、[265582（aglinder）](https://freesound.org/people/aglinder/sounds/265582/)、[861370（ChristopherJngs）](https://freesound.org/people/ChristopherJngs/sounds/861370/)、[533870（MarStan）](https://freesound.org/people/MarStan/sounds/533870/): 水の中の足音
 - [Blender Studio](https://www.blender.org/download/demo-files/) Human Base Meshes（CC0、作: Dan Ulrich）: 人の体の土台
 - 人の動き: The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217.
 
