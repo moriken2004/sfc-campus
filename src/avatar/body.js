@@ -196,7 +196,7 @@ export class Body {
   // 服の組の骨（すそ・かばん・リボン）を作る
   fit(d, J) {
     if (!J.extra) return d; const at = {}, B = {}; for (const b of this.K.bones) at[b.n] = b.head; for (const b of J.extra) at[b.n] = b.head; for (const b of J.extra) { const e = B[b.n] = new T.Bone(), p = at[b.p]; e.name = b.n; e.position.set(...b.head.map((v, i) => v - p[i])); B[b.p]?.add(e); }
-    d.sk = new T.Skeleton(J.bones.map(n => B[n] || this.bones[n]), J.bones.map(n => new T.Matrix4().makeTranslation(...at[n].map(v => -v)))); d.top = J.extra.filter(b => !B[b.p]).map(b => [this.bones[b.p], B[b.n]]); d.L = new Springs(J.extra.filter(b => b.tail).map(b => ({ bone: B[b.n], tail: b.tail.map((v, i) => v - b.head[i]), k: b.k, drag: b.drag, g: b.g, max: b.max }))).L; d.hem = new Hem(J.hem, this.bones, this.K, J.extra.filter(b => !b.tail).map(b => [B[b.n], b.head])); return d;
+    d.sk = new T.Skeleton(J.bones.map(n => B[n] || this.bones[n]), J.bones.map(n => new T.Matrix4().makeTranslation(...at[n].map(v => -v)))); d.top = J.extra.filter(b => !B[b.p]).map(b => [this.bones[b.p], B[b.n]]); d.L = new Springs(J.extra.filter(b => b.tail).map(b => ({ bone: B[b.n], tail: b.tail.map((v, i) => v - b.head[i]), k: b.k, drag: b.drag, g: b.g, max: b.max, air: b.air, to: b.to ? [this.bones[b.to[0]], b.to[1]] : null, hit: (b.hit || []).map(([n, q, r]) => [this.bones[n], q, r]) }))).L; d.box = J.extra.find(b => b.box)?.box; d.hem = new Hem(J.hem, this.bones, this.K, J.extra.filter(b => !b.tail).map(b => [B[b.n], b.head])); return d;
   }
   // 髪型の骨を作る。初めの姿勢では、骨の向きはみな同じなので、逆行列は位置だけ
   graft(c) {
